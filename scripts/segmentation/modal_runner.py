@@ -81,6 +81,13 @@ halo_image = (
 def _resolve_checkpoint_or_adapter(ckpt_dir: str) -> tuple[str, bool]:
     """Return (resolved_path, is_adapter), descending into latest checkpoint-* if needed."""
     p = Path(ckpt_dir)
+    if not p.exists() and p.parent.is_dir():
+        candidates = sorted(
+            [d for d in p.parent.glob(f"{p.name}*") if d.is_dir()],
+            key=lambda d: d.stat().st_mtime,
+        )
+        if candidates:
+            p = candidates[-1]
     if (p / "adapter_config.json").exists():
         return str(p), True
     if not (p / "config.json").exists() and p.is_dir():
@@ -475,10 +482,15 @@ def main(
     stage: str = "smoke",
     sam3_model_id: str = "unsloth/sam3.1",
     base_model: str = "google/gemma-4-E4B-it",
+    split: str = "train",
+    manifest_name: str = "",
+    output_name: str = "",
     num_images: int = 20,
     max_steps: int = 5,
     hf_dataset_repo: str = "",
     hf_model_repo: str = "",
+    target_checkpoint: str = "",
+    report_name: str = "eval_base_vs_tuned.json",
     seed: int = 42,
 ) -> None:
     """
@@ -528,11 +540,16 @@ def main(
         return
 
     if stage == "manifest":
-        print("Manifest:", run_manifest.remote(num_images=num_images, seed=seed))
+        m_name = manifest_name or f"prompts_{split}.jsonl"
+        print("Manifest:", run_manifest.remote(split=split, num_images=num_images, manifest_name=m_name, seed=seed))
     elif stage == "sam3":
+        m_name = manifest_name or f"prompts_{split}.jsonl"
+        o_name = output_name or f"sam3_seg_{split}.jsonl"
         print(
             "SAM 3 JSONL:",
             run_sam3.remote(
+                manifest_name=m_name,
+                output_name=o_name,
                 sam3_model_id=sam3_model_id,
                 hf_repo_id=hf_dataset_repo or None,
             ),
@@ -571,9 +588,10 @@ def main(
         print(
             "Eval report:",
             run_eval.remote(
-                target_checkpoint=f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
+                target_checkpoint=target_checkpoint or f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
                 baseline_model=base_model,
                 eval_dataset=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_val_smoke.jsonl",
+                report_name=report_name,
                 seed=seed,
             ),
         )
