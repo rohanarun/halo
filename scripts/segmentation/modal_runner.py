@@ -151,8 +151,8 @@ def run_manifest(
 def run_sam3(
     manifest_name: str = "prompts_train.jsonl",
     output_name: str = "sam3_seg_train.jsonl",
-    sam3_model_id: str = "facebook/sam3",
-    processor_overlay_repo: str = "ai-babai/sam3-text-onnx",
+    sam3_model_id: str = "unsloth/sam3.1",
+    processor_overlay_repo: str = "",
     batch_size: int = 16,
     max_samples: int | None = None,
     hf_repo_id: str | None = None,
@@ -415,7 +415,7 @@ def run_eval(
 @app.local_entrypoint()
 def main(
     stage: str = "smoke",
-    sam3_model_id: str = "cubert-gmbh/sam3",
+    sam3_model_id: str = "unsloth/sam3.1",
     base_model: str = "google/gemma-4-E4B-it",
     num_images: int = 20,
     max_steps: int = 5,

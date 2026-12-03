@@ -233,7 +233,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="SAM 3 synthetic segmentation dataset generator")
     parser.add_argument("--input-manifest", type=Path, required=True, help="Input prompts JSONL")
     parser.add_argument("--output-jsonl", type=Path, required=True, help="Output dataset JSONL")
-    parser.add_argument("--model-id", type=str, default="facebook/sam3")
+    parser.add_argument("--model-id", type=str, default="unsloth/sam3.1")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-samples", type=int, default=None, help="Cap prompts for smoke tests")
     parser.add_argument("--score-threshold", type=float, default=0.55)
