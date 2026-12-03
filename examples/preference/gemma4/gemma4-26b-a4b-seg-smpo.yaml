@@ -1,0 +1,64 @@
+# Gemma-4 26B-A4B — VLM Image Segmentation SMPO (Stage 2 preference tuning on IoU-scored pairs).
+# Halo GRPO is text-only; SMPO natively supports VLM via `DataCollatorForVLMSMPO` when the dataset
+# provides an `images` column alongside `prompt` / `chosen` / `rejected`.
+# Launch (4 GPUs, EP=4):
+#   PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True torchrun --nproc_per_node=4 \
+#     scripts/training/preference/smpo.py examples/preference/gemma4/gemma4-26b-a4b-seg-smpo.yaml --report_to=none
+
+# --- Model (point to your merged Stage-1 SFT checkpoint or Hub repo) ---
+model_name_or_path: checkpoints/gemma4-26b-a4b-seg-sft
+attn_implementation: sdpa            # required for Gemma 4 (global_head_dim=512)
+moe_balancing: none
+
+# --- Parallelism ---
+expert_parallel_size: 4
+
+# --- Dataset (must carry `images` column + `prompt`, `chosen`, `rejected` scored by polygon_seg_reward.py) ---
+dataset: rohanarun/gemma4-sam3-seg-smpo
+test_size: 0.02
+
+# --- SMPO Hyperparameters ---
+beta: 1.0
+target_margin: 0.4
+initial_margin: 0.2
+chosen_sft_ratio: 0.75
+loss_type: smooth_lower_bound
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+num_train_epochs: 1.0
+gradient_accumulation_steps: 8
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 5.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 20
+
+# --- Sequence Lengths (prompts with image placeholders are never truncated) ---
+max_length: 4096
+max_prompt_length: 2560
+
+# --- Output ---
+output_dir: checkpoints/gemma4-26b-a4b-seg-smpo
+save_steps: 200
+eval_strategy: steps
+eval_steps: 200
+save_total_limit: 2
+save_only_model: true
+
+# --- Logging & Data ---
+logging_steps: 1
+logging_first_step: true
+report_to: none
+dataloader_num_workers: 2
+
+# --- PEFT (LoRA) ---
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
