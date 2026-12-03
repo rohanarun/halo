@@ -278,7 +278,7 @@ def run_sft(
             encoding="utf-8"
         )
     )
-    out_dir = f"{MOUNT_ROOT}/checkpoints/{output_subdir}-{int(time.time())}"
+    import uuid as _uuid; out_dir = f"{MOUNT_ROOT}/checkpoints/{output_subdir}-{_uuid.uuid4().hex[:8]}"
     base_cfg["model_name_or_path"] = base_model
     base_cfg["dataset"] = [dataset_source]
     base_cfg["expert_parallel_size"] = 1
