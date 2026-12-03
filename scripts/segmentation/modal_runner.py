@@ -94,6 +94,32 @@ def _resolve_checkpoint_or_adapter(ckpt_dir: str) -> tuple[str, bool]:
     return str(p), False
 
 
+def _push_checkpoint_to_hub(ckpt_dir: str, hf_model_repo: str) -> None:
+    """Upload trained checkpoint (or latest checkpoint-* adapter dir) to Hugging Face Hub."""
+    import os
+    from huggingface_hub import HfApi
+
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise RuntimeError("HF_TOKEN is not set; cannot push checkpoint to Hugging Face Hub.")
+
+    resolved_ckpt, _ = _resolve_checkpoint_or_adapter(ckpt_dir)
+    upload_path = Path(resolved_ckpt)
+    if not upload_path.exists():
+        raise FileNotFoundError(f"Checkpoint path does not exist: {upload_path}")
+
+    api = HfApi(token=token)
+    api.create_repo(repo_id=hf_model_repo, repo_type="model", private=True, exist_ok=True)
+    print(f"Uploading checkpoint {upload_path} to Hugging Face model repo {hf_model_repo}...", flush=True)
+    api.upload_folder(
+        folder_path=str(upload_path),
+        repo_id=hf_model_repo,
+        repo_type="model",
+        commit_message=f"Upload Gemma 4 segmentation checkpoint from {upload_path.name}",
+    )
+    print(f"Uploaded checkpoint to https://huggingface.co/{hf_model_repo}", flush=True)
+
+
 def _ensure_volume_dirs() -> None:
     for sub in (
         "hf",
@@ -237,6 +263,7 @@ def run_sft(
     output_subdir: str = "gemma4-26b-a4b-seg-sft",
     max_steps: int = -1,
     num_train_epochs: float = 2.0,
+    hf_model_repo: str | None = None,
     seed: int = 42,
 ) -> str:
     """
@@ -282,6 +309,8 @@ def run_sft(
             str(runtime_cfg),
         ]
     )
+    if hf_model_repo:
+        _push_checkpoint_to_hub(out_dir, hf_model_repo)
     volume.commit()
     return out_dir
 
@@ -348,6 +377,7 @@ def run_smpo(
     output_subdir: str = "gemma4-26b-a4b-seg-smpo",
     max_steps: int = -1,
     num_train_epochs: float = 1.0,
+    hf_model_repo: str | None = None,
     seed: int = 42,
 ) -> str:
     """Run Stage-2 Halo VLM SMPO on a single H200 (141 GB VRAM, expert_parallel_size=1)."""
@@ -388,6 +418,8 @@ def run_smpo(
             str(runtime_cfg),
         ]
     )
+    if hf_model_repo:
+        _push_checkpoint_to_hub(out_dir, hf_model_repo)
     volume.commit()
     return out_dir
 
@@ -445,6 +477,7 @@ def main(
     num_images: int = 20,
     max_steps: int = 5,
     hf_dataset_repo: str = "",
+    hf_model_repo: str = "",
     seed: int = 42,
 ) -> None:
     """
@@ -477,6 +510,7 @@ def main(
             dataset_source=seg_jsonl,
             output_subdir="smoke-gemma4-seg-sft",
             max_steps=max_steps,
+            hf_model_repo=hf_model_repo or None,
             seed=seed,
         )
         print("3/4 SFT checkpoint:", sft_ckpt)
@@ -509,6 +543,7 @@ def main(
                 base_model=base_model,
                 dataset_source=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_train.jsonl",
                 max_steps=max_steps,
+                hf_model_repo=hf_model_repo or None,
                 seed=seed,
             ),
         )
@@ -527,6 +562,7 @@ def main(
             run_smpo.remote(
                 dataset_source=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_smpo_pairs.jsonl",
                 max_steps=max_steps,
+                hf_model_repo=hf_model_repo or None,
                 seed=seed,
             ),
         )
