@@ -239,6 +239,10 @@ def run_sft(
     base_cfg["model_name_or_path"] = base_model
     base_cfg["dataset"] = [dataset_source]
     base_cfg["expert_parallel_size"] = 1
+    base_cfg.pop("fp32_experts", None)
+    base_cfg.pop("fp32_router", None)
+    if "E2B" in base_model or "E4B" in base_model or "31B" in base_model:
+        base_cfg.pop("moe_balancing", None)
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
     base_cfg["num_train_epochs"] = float(num_train_epochs)
