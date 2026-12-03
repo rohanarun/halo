@@ -273,7 +273,7 @@ def main() -> None:
                         "is_negative": False,
                     }
                 )
-            for p in row.get("negative_prompts", []):
+            for p in row.get("negative_prompts", [])[:1]:
                 tasks.append(
                     {
                         "image_id": row["image_id"],

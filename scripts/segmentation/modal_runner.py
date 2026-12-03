@@ -288,6 +288,8 @@ def run_sft(
         base_cfg.pop("moe_balancing", None)
     if "E2B" in base_model or "E4B" in base_model:
         base_cfg["attn_implementation"] = "eager"
+    base_cfg["learning_rate"] = 2e-4
+    base_cfg["num_train_epochs"] = max(float(base_cfg.get("num_train_epochs", 2.0)), 3.0)
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
     base_cfg["num_train_epochs"] = float(num_train_epochs)
