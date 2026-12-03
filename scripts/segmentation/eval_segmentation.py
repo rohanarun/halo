@@ -103,6 +103,8 @@ def evaluate_predictions(
             "n_pred": len(pred_polygons),
             "r_format": round(reward_dict["r_format"], 6),
             "reward": round(reward_dict["reward"], 6),
+            "prediction": pred_text[:4000],
+            "pred_polygons": pred_polygons,
         }
 
         if is_neg:
