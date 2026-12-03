@@ -221,7 +221,15 @@ def load_vlm_model(
 ):
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    processor = AutoProcessor.from_pretrained(model_name_or_path)
+    try:
+        processor = AutoProcessor.from_pretrained(model_name_or_path)
+    except Exception:
+        if not adapter_path:
+            raise
+        from peft import PeftConfig
+
+        peft_cfg = PeftConfig.from_pretrained(adapter_path)
+        processor = AutoProcessor.from_pretrained(peft_cfg.base_model_name_or_path)
     model = AutoModelForImageTextToText.from_pretrained(
         model_name_or_path,
         torch_dtype=dtype,

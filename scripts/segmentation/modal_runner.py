@@ -78,6 +78,22 @@ halo_image = (
 )
 
 
+def _resolve_checkpoint_or_adapter(ckpt_dir: str) -> tuple[str, bool]:
+    """Return (resolved_path, is_adapter), descending into latest checkpoint-* if needed."""
+    p = Path(ckpt_dir)
+    if (p / "adapter_config.json").exists():
+        return str(p), True
+    if not (p / "config.json").exists() and p.is_dir():
+        subs = sorted(
+            [d for d in p.glob("checkpoint-*") if d.is_dir()],
+            key=lambda d: int(d.name.split("-")[-1]) if d.name.split("-")[-1].isdigit() else -1,
+        )
+        if subs:
+            latest = subs[-1]
+            return str(latest), (latest / "adapter_config.json").exists()
+    return str(p), False
+
+
 def _ensure_volume_dirs() -> None:
     for sub in (
         "hf",
@@ -290,15 +306,13 @@ def run_pairs(
     _ensure_volume_dirs()
     output_path = f"{MOUNT_ROOT}/data/generated/{output_name}"
 
-    # If `sft_checkpoint` is a PEFT adapter directory, pass base_model + --adapter-path.
-    ckpt_path = Path(sft_checkpoint)
-    is_adapter = (ckpt_path / "adapter_config.json").exists()
+    resolved_ckpt, is_adapter = _resolve_checkpoint_or_adapter(sft_checkpoint)
 
     cmd = [
         "python3",
         "/workspace/scripts/segmentation/build_smpo_pairs.py",
         "--model-name-or-path",
-        base_model if is_adapter else sft_checkpoint,
+        base_model if is_adapter else resolved_ckpt,
         "--input-dataset",
         input_dataset,
         "--output-jsonl",
@@ -309,7 +323,7 @@ def run_pairs(
         str(seed),
     ]
     if is_adapter:
-        cmd.extend(["--adapter-path", sft_checkpoint])
+        cmd.extend(["--adapter-path", resolved_ckpt])
     if max_samples is not None:
         cmd.extend(["--max-samples", str(max_samples)])
     if hf_repo_id:
@@ -395,14 +409,13 @@ def run_eval(
     _ensure_volume_dirs()
     report_path = f"{MOUNT_ROOT}/evals/{report_name}"
 
-    ckpt_path = Path(target_checkpoint)
-    is_adapter = (ckpt_path / "adapter_config.json").exists()
+    resolved_ckpt, is_adapter = _resolve_checkpoint_or_adapter(target_checkpoint)
 
     cmd = [
         "python3",
         "/workspace/scripts/segmentation/eval_segmentation.py",
         "--model-name-or-path",
-        baseline_model if is_adapter else target_checkpoint,
+        baseline_model if is_adapter else resolved_ckpt,
         "--eval-dataset",
         eval_dataset,
         "--output-json",
@@ -411,7 +424,7 @@ def run_eval(
         str(seed),
     ]
     if is_adapter:
-        cmd.extend(["--adapter-path", target_checkpoint])
+        cmd.extend(["--adapter-path", resolved_ckpt])
     if baseline_model:
         cmd.extend(["--baseline-model", baseline_model])
     if max_samples is not None:
