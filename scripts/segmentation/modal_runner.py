@@ -570,7 +570,9 @@ def main(
         print(
             "Eval report:",
             run_eval.remote(
+                target_checkpoint=hf_model_repo or f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
                 baseline_model=base_model,
+                eval_dataset=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_val_smoke.jsonl",
                 seed=seed,
             ),
         )
