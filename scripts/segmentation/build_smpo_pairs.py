@@ -149,6 +149,7 @@ def format_smpo_record(
     }
     if isinstance(image_ref, str):
         record["image_path"] = image_ref
+        record["images"] = [image_ref]
     return record
 
 

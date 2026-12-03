@@ -180,6 +180,7 @@ def build_training_record(
         "id": f"{image_id}__{concept.replace(' ', '_')}",
         "image_id": image_id,
         "image_path": image_path,
+        "images": [image_path],
         "width": width,
         "height": height,
         "concept": concept,
