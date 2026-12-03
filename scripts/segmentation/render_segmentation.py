@@ -104,6 +104,7 @@ def main() -> None:
     parser.add_argument("--images-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--only-positive", action="store_true", default=True)
+    parser.add_argument("--model-label", type=str, default="Gemma 4 SFT")
     args = parser.parse_args()
 
     eval_data = json.loads(args.eval_json.read_text(encoding="utf-8"))
@@ -144,7 +145,7 @@ def main() -> None:
         right = _draw_overlay(
             img,
             pred_items,
-            f"Gemma 4 SFT | '{concept}' | n={len(pred_items)} | IoU={u_iou:.3f} (H-IoU={h_iou:.3f})",
+            f"{args.model_label} | '{concept}' | n={len(pred_items)} | IoU={u_iou:.3f} (H-IoU={h_iou:.3f})",
         )
 
         gap = 8

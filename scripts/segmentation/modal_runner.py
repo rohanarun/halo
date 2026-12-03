@@ -401,7 +401,8 @@ def run_smpo(
         from peft import PeftModel
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        merged_dir = f"{MOUNT_ROOT}/checkpoints/merged-sft-{_uuid.uuid4().hex[:8]}"
+        tag = "E4B" if "E4B" in base_model else ("E2B" if "E2B" in base_model else "base")
+        merged_dir = f"{MOUNT_ROOT}/checkpoints/merged-{tag}-sft-{_uuid.uuid4().hex[:8]}"
         print(f"Merging LoRA adapter {resolved_ckpt} into {base_model} -> {merged_dir}...", flush=True)
         proc = AutoProcessor.from_pretrained(base_model)
         mdl = AutoModelForImageTextToText.from_pretrained(
@@ -454,10 +455,34 @@ def run_smpo(
             str(runtime_cfg),
         ]
     )
+    resolved_out, out_is_adapter = _resolve_checkpoint_or_adapter(out_dir)
+    upload_target = out_dir
+    if out_is_adapter and is_adapter:
+        import torch
+        from peft import PeftModel
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        tag = "E4B" if "E4B" in base_model else ("E2B" if "E2B" in base_model else "base")
+        final_merged = f"{out_dir}/merged-{tag}-smpo"
+        print(f"Merging Stage-2 SMPO adapter {resolved_out} into {model_path} -> {final_merged}...", flush=True)
+        proc = AutoProcessor.from_pretrained(model_path)
+        mdl = AutoModelForImageTextToText.from_pretrained(
+            model_path,
+            torch_dtype=torch.bfloat16,
+            attn_implementation="eager" if ("E2B" in base_model or "E4B" in base_model) else "sdpa",
+            device_map="auto",
+        )
+        mdl = PeftModel.from_pretrained(mdl, resolved_out).merge_and_unload()
+        mdl.save_pretrained(final_merged)
+        proc.save_pretrained(final_merged)
+        del mdl
+        torch.cuda.empty_cache()
+        upload_target = final_merged
+
     if hf_model_repo:
-        _push_checkpoint_to_hub(out_dir, hf_model_repo)
+        _push_checkpoint_to_hub(upload_target, hf_model_repo)
     volume.commit()
-    return out_dir
+    return upload_target
 
 
 @app.function(
@@ -480,12 +505,22 @@ def run_eval(
     report_path = f"{MOUNT_ROOT}/evals/{report_name}"
 
     resolved_ckpt, is_adapter = _resolve_checkpoint_or_adapter(target_checkpoint)
+    eval_base = baseline_model
+    if is_adapter:
+        import json as _json
+
+        ac_path = Path(resolved_ckpt) / "adapter_config.json"
+        if ac_path.exists():
+            ac = _json.loads(ac_path.read_text(encoding="utf-8"))
+            cfg_base = ac.get("base_model_name_or_path")
+            if cfg_base and (Path(cfg_base).exists() or "/" in cfg_base):
+                eval_base = cfg_base
 
     cmd = [
         "python3",
         "/workspace/scripts/segmentation/eval_segmentation.py",
         "--model-name-or-path",
-        baseline_model if is_adapter else resolved_ckpt,
+        eval_base if is_adapter else resolved_ckpt,
         "--eval-dataset",
         eval_dataset,
         "--output-json",
