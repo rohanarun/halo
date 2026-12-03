@@ -381,6 +381,7 @@ def run_pairs(
 )
 def run_smpo(
     sft_checkpoint: str = f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
+    base_model: str = "google/gemma-4-E4B-it",
     dataset_source: str = "rohanarun/gemma4-sam3-seg-smpo",
     output_subdir: str = "gemma4-26b-a4b-seg-smpo",
     max_steps: int = -1,
@@ -389,21 +390,48 @@ def run_smpo(
     seed: int = 42,
 ) -> str:
     """Run Stage-2 Halo VLM SMPO on a single H200 (141 GB VRAM, expert_parallel_size=1)."""
+    import uuid as _uuid
     import yaml
 
     _ensure_volume_dirs()
+    resolved_ckpt, is_adapter = _resolve_checkpoint_or_adapter(sft_checkpoint)
+    model_path = resolved_ckpt
+    if is_adapter:
+        import torch
+        from peft import PeftModel
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        merged_dir = f"{MOUNT_ROOT}/checkpoints/merged-sft-{_uuid.uuid4().hex[:8]}"
+        print(f"Merging LoRA adapter {resolved_ckpt} into {base_model} -> {merged_dir}...", flush=True)
+        proc = AutoProcessor.from_pretrained(base_model)
+        mdl = AutoModelForImageTextToText.from_pretrained(
+            base_model,
+            torch_dtype=torch.bfloat16,
+            attn_implementation="eager" if ("E2B" in base_model or "E4B" in base_model) else "sdpa",
+            device_map="auto",
+        )
+        mdl = PeftModel.from_pretrained(mdl, resolved_ckpt).merge_and_unload()
+        mdl.save_pretrained(merged_dir)
+        proc.save_pretrained(merged_dir)
+        del mdl
+        torch.cuda.empty_cache()
+        model_path = merged_dir
+
     base_cfg = yaml.safe_load(
         Path("/workspace/examples/preference/gemma4/gemma4-26b-a4b-seg-smpo.yaml").read_text(
             encoding="utf-8"
         )
     )
-    out_dir = f"{MOUNT_ROOT}/checkpoints/{output_subdir}"
-    base_cfg["model_name_or_path"] = sft_checkpoint
+    out_dir = f"{MOUNT_ROOT}/checkpoints/{output_subdir}-{_uuid.uuid4().hex[:8]}"
+    base_cfg["model_name_or_path"] = model_path
     base_cfg["dataset"] = dataset_source
     base_cfg["expert_parallel_size"] = 1
-    if "E2B" in sft_checkpoint or "E4B" in sft_checkpoint or "31B" in sft_checkpoint:
+    base_cfg.pop("fp32_experts", None)
+    base_cfg.pop("fp32_router", None)
+    model_tag = f"{base_model} {sft_checkpoint}"
+    if "E2B" in model_tag or "E4B" in model_tag or "31B" in model_tag:
         base_cfg.pop("moe_balancing", None)
-    if "E2B" in sft_checkpoint or "E4B" in sft_checkpoint:
+    if "E2B" in model_tag or "E4B" in model_tag:
         base_cfg["attn_implementation"] = "eager"
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
@@ -486,6 +514,7 @@ def main(
     manifest_name: str = "",
     output_name: str = "",
     num_images: int = 20,
+    max_samples: int = 0,
     max_steps: int = 5,
     hf_dataset_repo: str = "",
     hf_model_repo: str = "",
@@ -569,7 +598,9 @@ def main(
         print(
             "SMPO pairs:",
             run_pairs.remote(
+                sft_checkpoint=target_checkpoint or f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
                 base_model=base_model,
+                max_samples=max_samples if max_samples > 0 else None,
                 hf_repo_id=hf_dataset_repo or None,
                 seed=seed,
             ),
@@ -578,6 +609,8 @@ def main(
         print(
             "SMPO checkpoint:",
             run_smpo.remote(
+                sft_checkpoint=target_checkpoint or f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
+                base_model=base_model,
                 dataset_source=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_smpo_pairs.jsonl",
                 max_steps=max_steps,
                 hf_model_repo=hf_model_repo or None,
@@ -592,6 +625,7 @@ def main(
                 baseline_model=base_model,
                 eval_dataset=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_val_smoke.jsonl",
                 report_name=report_name,
+                max_samples=max_samples if max_samples > 0 else None,
                 seed=seed,
             ),
         )
