@@ -289,10 +289,9 @@ def run_sft(
     if "E2B" in base_model or "E4B" in base_model:
         base_cfg["attn_implementation"] = "eager"
     base_cfg["learning_rate"] = 2e-4
-    base_cfg["num_train_epochs"] = max(float(base_cfg.get("num_train_epochs", 2.0)), 3.0)
+    base_cfg["num_train_epochs"] = max(float(num_train_epochs), 3.0)
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
-    base_cfg["num_train_epochs"] = float(num_train_epochs)
     base_cfg["seed"] = int(seed)
     if max_steps > 0:
         base_cfg["max_steps"] = int(max_steps)
@@ -575,6 +574,7 @@ def main(
                 target_checkpoint=f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
                 baseline_model=base_model,
                 eval_dataset=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_val_smoke.jsonl",
+                max_new_tokens=1536,
                 seed=seed,
             ),
         )
