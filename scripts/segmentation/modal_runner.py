@@ -574,7 +574,6 @@ def main(
                 target_checkpoint=f"{MOUNT_ROOT}/checkpoints/gemma4-26b-a4b-seg-sft",
                 baseline_model=base_model,
                 eval_dataset=hf_dataset_repo or f"{MOUNT_ROOT}/data/generated/sam3_seg_val_smoke.jsonl",
-                max_new_tokens=1536,
                 seed=seed,
             ),
         )
