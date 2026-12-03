@@ -267,7 +267,8 @@ def run_sft(
     base_cfg["seed"] = int(seed)
     if max_steps > 0:
         base_cfg["max_steps"] = int(max_steps)
-        base_cfg["save_strategy"] = "no"
+        base_cfg["save_strategy"] = "steps"
+        base_cfg["save_steps"] = int(max_steps)
         base_cfg["eval_strategy"] = "no"
 
     runtime_cfg = Path(f"{MOUNT_ROOT}/tmp/runtime_sft_{output_subdir}.yaml")
@@ -372,7 +373,8 @@ def run_smpo(
     base_cfg["seed"] = int(seed)
     if max_steps > 0:
         base_cfg["max_steps"] = int(max_steps)
-        base_cfg["save_strategy"] = "no"
+        base_cfg["save_strategy"] = "steps"
+        base_cfg["save_steps"] = int(max_steps)
         base_cfg["eval_strategy"] = "no"
 
     runtime_cfg = Path(f"{MOUNT_ROOT}/tmp/runtime_smpo_{output_subdir}.yaml")
