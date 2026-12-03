@@ -221,7 +221,7 @@ def load_vlm_model_and_processor(
     model = AutoModelForImageTextToText.from_pretrained(
         model_name_or_path,
         torch_dtype=dtype,
-        attn_implementation="sdpa",
+        attn_implementation="eager" if ("E2B" in model_name_or_path or "E4B" in model_name_or_path) else "sdpa",
         device_map="auto" if device.type == "cuda" else None,
     )
     if device.type != "cuda":

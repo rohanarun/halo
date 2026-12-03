@@ -243,6 +243,8 @@ def run_sft(
     base_cfg.pop("fp32_router", None)
     if "E2B" in base_model or "E4B" in base_model or "31B" in base_model:
         base_cfg.pop("moe_balancing", None)
+    if "E2B" in base_model or "E4B" in base_model:
+        base_cfg["attn_implementation"] = "eager"
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
     base_cfg["num_train_epochs"] = float(num_train_epochs)
@@ -346,6 +348,10 @@ def run_smpo(
     base_cfg["model_name_or_path"] = sft_checkpoint
     base_cfg["dataset"] = dataset_source
     base_cfg["expert_parallel_size"] = 1
+    if "E2B" in sft_checkpoint or "E4B" in sft_checkpoint or "31B" in sft_checkpoint:
+        base_cfg.pop("moe_balancing", None)
+    if "E2B" in sft_checkpoint or "E4B" in sft_checkpoint:
+        base_cfg["attn_implementation"] = "eager"
     base_cfg["output_dir"] = out_dir
     base_cfg["report_to"] = "none"
     base_cfg["num_train_epochs"] = float(num_train_epochs)
