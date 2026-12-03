@@ -31,7 +31,11 @@ import modal
 # Default to profile `rohan-95788` unless caller explicitly overrides MODAL_PROFILE.
 os.environ.setdefault("MODAL_PROFILE", "rohan-95788")
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_SCRIPT_PATH = Path(__file__).resolve()
+if len(_SCRIPT_PATH.parents) >= 3 and (_SCRIPT_PATH.parents[2] / "scripts" / "segmentation").exists():
+    REPO_ROOT = _SCRIPT_PATH.parents[2]
+else:
+    REPO_ROOT = Path("/workspace")
 SEG_DIR = REPO_ROOT / "scripts" / "segmentation"
 SFT_CFG_LOCAL = REPO_ROOT / "examples" / "sft" / "gemma4" / "gemma4-26b-a4b-seg-sft.yaml"
 SMPO_CFG_LOCAL = REPO_ROOT / "examples" / "preference" / "gemma4" / "gemma4-26b-a4b-seg-smpo.yaml"
