@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Ministral-3-8B"
 
-description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward from 0.2795 to 0.5237 (+0.2442, 1.87x) and macro format validity from 5.1% to 83.3% across 78 held-out examples (6 per task)."
+description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.2777 to 0.6367 (+0.3590, 2.29x) and macro format validity from 5.1% to 92.3% across 78 held-out examples (6 per task), improving 11 of 13 tasks."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -45,27 +45,27 @@ run:
 result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
   unit: "reward"
-  baseline: 0.2795
-  value: 0.5237
+  baseline: 0.2777
+  value: 0.6367
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Halo VLM LoRA SFT r=32, alpha=64 on language_model projections, 2 epochs, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024"
+  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Round-2 Halo VLM LoRA SFT r=32, alpha=64 on language_model projections on targeted hard-task upsampled curriculum, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.2795, value: 0.5237}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0513, value: 0.8333}
-    - {label: "open_vocab_seg (n=6)", baseline: 0.3733, value: 0.1461}
-    - {label: "referring_seg (n=6)", baseline: 0.3223, value: 0.1166}
-    - {label: "pointing_count (n=6)", baseline: 0.3827, value: 0.6127}
-    - {label: "pose_keypoints (n=6)", baseline: 0.2258, value: 0.4555}
-    - {label: "gui_grounding (n=6)", baseline: 0.1917, value: 0.9686}
-    - {label: "depth_3d (n=6)", baseline: 0.0292, value: 0.4365}
-    - {label: "doc_ocr_diagram (n=6)", baseline: 0.3576, value: 1.0}
-    - {label: "video_tracking (n=6)", baseline: 0.3789, value: 0.3194}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.2709, value: 0.5649}
-    - {label: "meaningful_absence (n=6)", baseline: 0.3855, value: 0.6398}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.5138, value: 0.5382}
-    - {label: "gaze_intent (n=6)", baseline: 0.0940, value: 0.2820}
-    - {label: "causal_hazard (n=6)", baseline: 0.1082, value: 0.7281}
+    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.2777, value: 0.6367}
+    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0513, value: 0.9231}
+    - {label: "open_vocab_seg (n=6)", baseline: 0.3655, value: 0.3518}
+    - {label: "referring_seg (n=6)", baseline: 0.3312, value: 0.4744}
+    - {label: "pointing_count (n=6)", baseline: 0.3784, value: 0.6600}
+    - {label: "pose_keypoints (n=6)", baseline: 0.2219, value: 0.4799}
+    - {label: "gui_grounding (n=6)", baseline: 0.1910, value: 0.9723}
+    - {label: "depth_3d (n=6)", baseline: 0.0766, value: 0.4747}
+    - {label: "doc_ocr_diagram (n=6)", baseline: 0.3105, value: 1.0}
+    - {label: "video_tracking (n=6)", baseline: 0.3778, value: 0.3233}
+    - {label: "counterfactual_physics (n=6)", baseline: 0.2634, value: 0.7637}
+    - {label: "meaningful_absence (n=6)", baseline: 0.3855, value: 0.8413}
+    - {label: "sql_over_pixels (n=6)", baseline: 0.4999, value: 0.6170}
+    - {label: "gaze_intent (n=6)", baseline: 0.1001, value: 0.4794}
+    - {label: "causal_hazard (n=6)", baseline: 0.1082, value: 0.8393}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -111,8 +111,9 @@ builds_on:
   - "OpenImages V7"
 writeup: ""
 artifacts:
+  - "data/smoke_inspect/eval_sv13_ministral3_r2.json"
   - "data/smoke_inspect/eval_sv13_ministral3.json"
 agents: []
-notes: "Unified 13-task Super-Vision Halo VLM SFT on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2795 to 0.5237 (+0.2442, 1.87x) and macro format validity from 5.1% to 83.3% on 78 held-out examples (6/task), improving 10 of 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Polygon segmentation tasks (open_vocab_seg, referring_seg) and video_tracking show reward regressions relative to base despite improved JSON format compliance and are candidates for task-weighted SFT or verifiable-reward RL."
+notes: "Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2777 to 0.6367 (+0.3590, 2.29x; up from 0.5237 in Round 1) and macro format validity from 5.1% to 92.3% on 78 held-out examples (6/task), improving 11 of 13 tasks (including referring_seg 0.1166 -> 0.4744 and open_vocab_seg 0.1461 -> 0.3518). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. open_vocab_seg and video_tracking still show mild reward gaps relative to base despite large format-validity gains (0% -> 66.7% and 50.0%) and would benefit from verifiable-reward RL."
 extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}

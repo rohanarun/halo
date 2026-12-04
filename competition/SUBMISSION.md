@@ -10,9 +10,9 @@
 
 ## What we did and why
 
-Off-the-shelf `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Pixtral vision tower + Ministral-3 text backbone) rarely follows strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `5.1%` and its macro verifiable reward is `0.2795`.
+Off-the-shelf `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Pixtral vision tower + Ministral-3 text backbone) rarely follows strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `5.1%` and its macro verifiable reward is `0.2777`.
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), Halo VLM LoRA SFT recipe targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness. Post-training `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts 13-task macro reward from **0.2795 → 0.5237 (+0.2442, 1.87×)** and macro format validity from **5.1% → 83.3%**, improving 10 of 13 tasks (reaching `1.0000` on `doc_ocr_diagram`, `0.9686` on `gui_grounding`, and `0.7281` on `causal_hazard`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`) targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts 13-task macro reward from **0.2777 → 0.6367 (+0.3590, 2.29×; up from 0.5237 in Round 1)** and macro format validity from **5.1% → 92.3%**, improving 11 of 13 tasks (reaching `1.0000` on `doc_ocr_diagram`, `0.9723` on `gui_grounding`, `0.8413` on `meaningful_absence`, and `0.8393` on `causal_hazard`).
 
 ## Method
 
@@ -25,24 +25,24 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_ministral3.json`) on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_ministral3_r2.json`) on 1× H200 (141 GB):
 
-| Task (`n=6` each) | Base Reward (`Ministral-3-8B`) | Tuned Reward (`rohanarun/Super-Vision-Ministral3-8B`) | Delta | Base Format Valid | Tuned Format Valid |
+| Task (`n=6` each) | Base Reward (`Ministral-3-8B`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Ministral3-8B`) | Delta | Base Format Valid | Round-2 Format Valid |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | **0.3733** | 0.1461 | -0.2272 | 0.0% | 50.0% |
-| `referring_seg` | **0.3223** | 0.1166 | -0.2057 | 0.0% | 33.3% |
-| `pointing_count` | 0.3827 | **0.6127** | +0.2300 | 0.0% | 100.0% |
-| `pose_keypoints` | 0.2258 | **0.4555** | +0.2297 | 0.0% | 83.3% |
-| `gui_grounding` | 0.1917 | **0.9686** | +0.7769 | 0.0% | 100.0% |
-| `depth_3d` | 0.0292 | **0.4365** | +0.4073 | 0.0% | 100.0% |
-| `doc_ocr_diagram` | 0.3576 | **1.0000** | +0.6424 | 0.0% | 100.0% |
-| `video_tracking` | **0.3789** | 0.3194 | -0.0595 | 0.0% | 50.0% |
-| `counterfactual_physics` | 0.2709 | **0.5649** | +0.2940 | 0.0% | 100.0% |
-| `meaningful_absence` | 0.3855 | **0.6398** | +0.2543 | 0.0% | 100.0% |
-| `sql_over_pixels` | 0.5138 | **0.5382** | +0.0244 | 16.7% | 83.3% |
-| `gaze_intent` | 0.0940 | **0.2820** | +0.1880 | 0.0% | 100.0% |
-| `causal_hazard` | 0.1082 | **0.7281** | +0.6200 | 50.0% | 83.3% |
-| **MACRO (13 tasks, `n=78`)** | **0.2795** | **0.5237** | **+0.2442 (1.87×)** | **5.1%** | **83.3%** |
+| `open_vocab_seg` | **0.3655** | 0.3518 | -0.0136 | 0.0% | 66.7% |
+| `referring_seg` | 0.3312 | **0.4744** | +0.1433 | 0.0% | 100.0% |
+| `pointing_count` | 0.3784 | **0.6600** | +0.2816 | 0.0% | 100.0% |
+| `pose_keypoints` | 0.2219 | **0.4799** | +0.2581 | 0.0% | 83.3% |
+| `gui_grounding` | 0.1910 | **0.9723** | +0.7813 | 0.0% | 100.0% |
+| `depth_3d` | 0.0766 | **0.4747** | +0.3981 | 0.0% | 100.0% |
+| `doc_ocr_diagram` | 0.3105 | **1.0000** | +0.6895 | 0.0% | 100.0% |
+| `video_tracking` | **0.3778** | 0.3233 | -0.0545 | 0.0% | 50.0% |
+| `counterfactual_physics` | 0.2634 | **0.7637** | +0.5003 | 0.0% | 100.0% |
+| `meaningful_absence` | 0.3855 | **0.8413** | +0.4558 | 0.0% | 100.0% |
+| `sql_over_pixels` | 0.4999 | **0.6170** | +0.1171 | 16.7% | 100.0% |
+| `gaze_intent` | 0.1001 | **0.4794** | +0.3793 | 0.0% | 100.0% |
+| `causal_hazard` | 0.1082 | **0.8393** | +0.7311 | 50.0% | 100.0% |
+| **MACRO (13 tasks, `n=78`)** | **0.2777** | **0.6367** | **+0.3590 (2.29×)** | **5.1%** | **92.3%** |
 
 ## How to reproduce
 
