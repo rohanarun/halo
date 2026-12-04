@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Qwen3.5-9B"
 
-description: "Post-trains Qwen/Qwen3.5-9B with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward (enable_thinking=False) from 0.1290 to 0.6818 (+0.5528, 5.28x) and macro format validity from 3.8% to 83.3% across 78 held-out examples (6 per task), with gains on all 13 tasks."
+description: "Post-trains Qwen/Qwen3.5-9B with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward (enable_thinking=False) from 0.1361 to 0.7213 (+0.5852, 5.30x) and macro format validity from 3.8% to 88.5% across 78 held-out examples (6 per task), with gains on all 13 tasks."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -45,27 +45,27 @@ run:
 result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
   unit: "reward"
-  baseline: 0.1290
-  value: 0.6818
+  baseline: 0.1361
+  value: 0.7213
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), Qwen/Qwen3.5-9B vs rohanarun/Super-Vision-Qwen3.5-9B (Halo VLM LoRA SFT r=32, alpha=64, 2 epochs, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, enable_thinking=False"
+  conditions: "1x H200 (141 GB), Qwen/Qwen3.5-9B vs rohanarun/Super-Vision-Qwen3.5-9B (Round-2 Halo VLM LoRA SFT r=32, alpha=64 on targeted hard-task upsampled curriculum, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, enable_thinking=False"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.1290, value: 0.6818}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0385, value: 0.8333}
-    - {label: "open_vocab_seg (n=6)", baseline: 0.0, value: 0.2761}
-    - {label: "referring_seg (n=6)", baseline: 0.0, value: 0.1664}
-    - {label: "pointing_count (n=6)", baseline: 0.0, value: 0.7220}
-    - {label: "pose_keypoints (n=6)", baseline: 0.1070, value: 0.5940}
-    - {label: "gui_grounding (n=6)", baseline: 0.0, value: 0.9990}
-    - {label: "depth_3d (n=6)", baseline: 0.3568, value: 0.3992}
+    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.1361, value: 0.7213}
+    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0385, value: 0.8846}
+    - {label: "open_vocab_seg (n=6)", baseline: 0.0, value: 0.2773}
+    - {label: "referring_seg (n=6)", baseline: 0.0, value: 0.6017}
+    - {label: "pointing_count (n=6)", baseline: 0.0, value: 0.6864}
+    - {label: "pose_keypoints (n=6)", baseline: 0.1071, value: 0.6812}
+    - {label: "gui_grounding (n=6)", baseline: 0.0, value: 0.9960}
+    - {label: "depth_3d (n=6)", baseline: 0.3550, value: 0.4374}
     - {label: "doc_ocr_diagram (n=6)", baseline: 0.0, value: 1.0}
-    - {label: "video_tracking (n=6)", baseline: 0.2395, value: 0.3547}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.2083, value: 0.9349}
-    - {label: "meaningful_absence (n=6)", baseline: 0.1344, value: 0.9400}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.2, value: 0.5272}
-    - {label: "gaze_intent (n=6)", baseline: 0.0980, value: 0.9784}
-    - {label: "causal_hazard (n=6)", baseline: 0.3333, value: 0.9720}
+    - {label: "video_tracking (n=6)", baseline: 0.2769, value: 0.3902}
+    - {label: "counterfactual_physics (n=6)", baseline: 0.2143, value: 0.9904}
+    - {label: "meaningful_absence (n=6)", baseline: 0.1344, value: 0.9671}
+    - {label: "sql_over_pixels (n=6)", baseline: 0.2501, value: 0.6841}
+    - {label: "gaze_intent (n=6)", baseline: 0.0980, value: 0.7092}
+    - {label: "causal_hazard (n=6)", baseline: 0.3333, value: 0.9555}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -111,8 +111,9 @@ builds_on:
   - "OpenImages V7"
 writeup: ""
 artifacts:
+  - "data/smoke_inspect/eval_sv13_qwen35_r2.json"
   - "data/smoke_inspect/eval_sv13_qwen35.json"
 agents: []
-notes: "Unified 13-task Super-Vision Halo VLM SFT on Qwen/Qwen3.5-9B lifts macro verifiable reward (enable_thinking=False) from 0.1290 to 0.6818 (+0.5528, 5.28x) and macro format validity from 3.8% to 83.3% on 78 held-out examples (6/task), improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, enable_thinking=False) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Polygon segmentation tasks (open_vocab_seg, referring_seg) still have lower format validity (33.3%-50.0%) than reasoning/grounding tasks and would benefit from verifiable-reward RL."
+notes: "Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on Qwen/Qwen3.5-9B lifts macro verifiable reward (enable_thinking=False) from 0.1361 to 0.7213 (+0.5852, 5.30x; up from 0.6818 in Round 1) and macro format validity from 3.8% to 88.5% on 78 held-out examples (6/task), improving all 13 tasks (including referring_seg 0.1664 -> 0.6017). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, enable_thinking=False) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Open-vocabulary polygon segmentation (open_vocab_seg, 33.3% format validity) and 3-frame video tracking (50.0% format validity) would benefit from verifiable-reward RL."
 extra: {model: "Qwen/Qwen3.5-9B"}

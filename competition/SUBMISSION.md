@@ -10,9 +10,9 @@
 
 ## What we did and why
 
-Off-the-shelf `Qwen/Qwen3.5-9B` (natively multimodal, evaluated with `enable_thinking=False` for direct structured JSON emission) rarely adheres to strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `3.8%` and its macro verifiable reward is `0.1290`.
+Off-the-shelf `Qwen/Qwen3.5-9B` (natively multimodal, evaluated with `enable_thinking=False` for direct structured JSON emission) rarely adheres to strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `3.8%` and its macro verifiable reward is `0.1361`.
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), Halo VLM LoRA SFT recipe, and deterministic 13-task verifiable evaluation harness. Post-training `Qwen/Qwen3.5-9B` into [`rohanarun/Super-Vision-Qwen3.5-9B`](https://huggingface.co/rohanarun/Super-Vision-Qwen3.5-9B) lifts 13-task macro reward from **0.1290 → 0.6818 (+0.5528, 5.28×)** and macro format validity from **3.8% → 83.3%**, improving **every single one of the 13 tasks** (reaching `0.93–1.00` on `doc_ocr_diagram`, `gui_grounding`, `gaze_intent`, `causal_hazard`, `meaningful_absence`, and `counterfactual_physics`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`), and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `Qwen/Qwen3.5-9B` into [`rohanarun/Super-Vision-Qwen3.5-9B`](https://huggingface.co/rohanarun/Super-Vision-Qwen3.5-9B) lifts 13-task macro reward from **0.1361 → 0.7213 (+0.5852, 5.30×; up from 0.6818 in Round 1)** and macro format validity from **3.8% → 88.5%**, improving **every single one of the 13 tasks** (reaching `0.95–1.00` on `doc_ocr_diagram`, `gui_grounding`, `counterfactual_physics`, `meaningful_absence`, and `causal_hazard`, and lifting `referring_seg` from `0.1664 → 0.6017`).
 
 ## Method
 
@@ -25,24 +25,24 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `enable_thinking=False`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_qwen35.json`) on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `enable_thinking=False`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_qwen35_r2.json`) on 1× H200 (141 GB):
 
-| Task (`n=6` each) | Base Reward (`Qwen/Qwen3.5-9B`) | Tuned Reward (`rohanarun/Super-Vision-Qwen3.5-9B`) | Delta | Base Format Valid | Tuned Format Valid |
+| Task (`n=6` each) | Base Reward (`Qwen/Qwen3.5-9B`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Qwen3.5-9B`) | Delta | Base Format Valid | Round-2 Format Valid |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | 0.0000 | **0.2761** | +0.2761 | 0.0% | 33.3% |
-| `referring_seg` | 0.0000 | **0.1664** | +0.1664 | 0.0% | 50.0% |
-| `pointing_count` | 0.0000 | **0.7220** | +0.7220 | 0.0% | 100.0% |
-| `pose_keypoints` | 0.1070 | **0.5940** | +0.4870 | 0.0% | 83.3% |
-| `gui_grounding` | 0.0000 | **0.9990** | +0.9990 | 0.0% | 100.0% |
-| `depth_3d` | 0.3568 | **0.3992** | +0.0424 | 0.0% | 100.0% |
+| `open_vocab_seg` | 0.0000 | **0.2773** | +0.2773 | 0.0% | 33.3% |
+| `referring_seg` | 0.0000 | **0.6017** | +0.6017 | 0.0% | 83.3% |
+| `pointing_count` | 0.0000 | **0.6864** | +0.6864 | 0.0% | 100.0% |
+| `pose_keypoints` | 0.1071 | **0.6812** | +0.5741 | 0.0% | 83.3% |
+| `gui_grounding` | 0.0000 | **0.9960** | +0.9960 | 0.0% | 100.0% |
+| `depth_3d` | 0.3550 | **0.4374** | +0.0824 | 0.0% | 100.0% |
 | `doc_ocr_diagram` | 0.0000 | **1.0000** | +1.0000 | 0.0% | 100.0% |
-| `video_tracking` | 0.2395 | **0.3547** | +0.1153 | 0.0% | 50.0% |
-| `counterfactual_physics` | 0.2083 | **0.9349** | +0.7266 | 0.0% | 100.0% |
-| `meaningful_absence` | 0.1344 | **0.9400** | +0.8056 | 0.0% | 100.0% |
-| `sql_over_pixels` | 0.2000 | **0.5272** | +0.3272 | 0.0% | 66.7% |
-| `gaze_intent` | 0.0980 | **0.9784** | +0.8803 | 0.0% | 100.0% |
-| `causal_hazard` | 0.3333 | **0.9720** | +0.6386 | 50.0% | 100.0% |
-| **MACRO (13 tasks, `n=78`)** | **0.1290** | **0.6818** | **+0.5528 (5.28×)** | **3.8%** | **83.3%** |
+| `video_tracking` | 0.2769 | **0.3902** | +0.1133 | 0.0% | 50.0% |
+| `counterfactual_physics` | 0.2143 | **0.9904** | +0.7761 | 0.0% | 100.0% |
+| `meaningful_absence` | 0.1344 | **0.9671** | +0.8327 | 0.0% | 100.0% |
+| `sql_over_pixels` | 0.2501 | **0.6841** | +0.4340 | 0.0% | 100.0% |
+| `gaze_intent` | 0.0980 | **0.7092** | +0.6112 | 0.0% | 100.0% |
+| `causal_hazard` | 0.3333 | **0.9555** | +0.6222 | 50.0% | 100.0% |
+| **MACRO (13 tasks, `n=78`)** | **0.1361** | **0.7213** | **+0.5852 (5.30×)** | **3.8%** | **88.5%** |
 
 ## How to reproduce
 
