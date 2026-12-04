@@ -218,7 +218,7 @@ def _merge_adapter(adapter_dir: str, base_model: str, merged_dir: str) -> str:
     return merged_dir
 
 
-def _push_folder(folder: str, repo: str, readme: str, msg: str) -> None:
+def _push_folder(folder: str, repo: str, readme: str, msg: str, delete_adapters: bool = False) -> None:
     from huggingface_hub import HfApi
 
     token = os.environ.get("HF_TOKEN")
@@ -226,7 +226,14 @@ def _push_folder(folder: str, repo: str, readme: str, msg: str) -> None:
         raise RuntimeError("HF_TOKEN not set")
     api = HfApi(token=token)
     api.create_repo(repo_id=repo, repo_type="model", private=True, exist_ok=True)
-    api.upload_folder(folder_path=folder, repo_id=repo, repo_type="model", ignore_patterns=["README.md"], commit_message=msg)
+    api.upload_folder(
+        folder_path=folder,
+        repo_id=repo,
+        repo_type="model",
+        ignore_patterns=["README.md"],
+        delete_patterns=["adapter_*"] if delete_adapters else None,
+        commit_message=msg,
+    )
     api.upload_file(path_or_fileobj=readme.encode("utf-8"), path_in_repo="README.md", repo_id=repo, repo_type="model", commit_message="Update model card")
     print(f"Pushed https://huggingface.co/{repo}", flush=True)
 
@@ -273,7 +280,7 @@ def run_sft(
             volume.commit()
         result["merged"] = final
         readme = make_readme(hf_model_repo, DEFAULT_BASELINE_MODEL, base_model, num_epochs, learning_rate, merged=is_adapter)
-        _push_folder(final, hf_model_repo, readme, "Upload standalone merged Super-Vision-13 weights")
+        _push_folder(final, hf_model_repo, readme, "Upload standalone merged Super-Vision-13 weights", delete_adapters=is_adapter)
     volume.commit()
     return result
 
@@ -339,6 +346,7 @@ def main(
     base_model: str = DEFAULT_INIT_MODEL,
     init_checkpoint: str = "",
     base_yaml: str = DEFAULT_BASE_YAML,
+    train_dataset: str = TRAIN_JSONL,
     baseline_model: str = DEFAULT_BASELINE_MODEL,
     hf_model_repo: str = DEFAULT_HF_MODEL_REPO,
     hf_dataset_repo: str = DEFAULT_HF_DATASET_REPO,
@@ -375,17 +383,17 @@ def main(
         print("Dataset:", run_data.remote(hf_dataset_repo=hf_dataset_repo, seed=seed))
     elif stage == "sft":
         print("SFT:", run_sft.remote(
-            base_model=init, base_yaml=base_yaml, output_subdir=output_subdir, learning_rate=learning_rate,
-            num_epochs=num_epochs, hf_model_repo=hf_model_repo, merge_and_push=merge_and_push,
-            lora_target_modules=lora_target_modules, attn_impl=attn_impl, seed=seed,
+            base_model=init, base_yaml=base_yaml, dataset_source=train_dataset, output_subdir=output_subdir,
+            learning_rate=learning_rate, num_epochs=num_epochs, hf_model_repo=hf_model_repo,
+            merge_and_push=merge_and_push, lora_target_modules=lora_target_modules, attn_impl=attn_impl, seed=seed,
         ))
     elif stage == "eval":
         _eval()
     elif stage == "all":
         print("Dataset:", run_data.remote(hf_dataset_repo=hf_dataset_repo, seed=seed))
         res = run_sft.remote(
-            base_model=init, base_yaml=base_yaml, output_subdir=output_subdir, learning_rate=learning_rate,
-            num_epochs=num_epochs, hf_model_repo=hf_model_repo, merge_and_push=True,
+            base_model=init, base_yaml=base_yaml, dataset_source=train_dataset, output_subdir=output_subdir,
+            learning_rate=learning_rate, num_epochs=num_epochs, hf_model_repo=hf_model_repo, merge_and_push=True,
             lora_target_modules=lora_target_modules, attn_impl=attn_impl, seed=seed,
         )
         print("SFT:", res)

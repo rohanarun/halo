@@ -234,6 +234,7 @@ def _push_folder(folder: str, repo: str, readme: str, msg: str) -> None:
 @app.function(image=halo_image, gpu="H200", volumes={MOUNT_ROOT: volume}, secrets=[HF_SECRET], timeout=8 * 3600)
 def run_sft(
     base_model: str = DEFAULT_INIT_MODEL,
+    baseline_model: str = DEFAULT_BASELINE_MODEL,
     base_yaml: str = DEFAULT_BASE_YAML,
     dataset_source: str = TRAIN_JSONL,
     output_subdir: str = DEFAULT_OUTPUT_SUBDIR,
@@ -272,7 +273,7 @@ def run_sft(
             final = _merge_adapter(resolved, merge_base, f"{MOUNT_ROOT}/merged/{Path(out_dir).name}")
             volume.commit()
         result["merged"] = final
-        readme = make_readme(hf_model_repo, DEFAULT_BASELINE_MODEL, base_model, num_epochs, learning_rate, merged=is_adapter)
+        readme = make_readme(hf_model_repo, baseline_model, base_model, num_epochs, learning_rate, merged=is_adapter)
         _push_folder(final, hf_model_repo, readme, "Upload standalone merged Super-Vision-13 weights")
     volume.commit()
     return result
@@ -364,6 +365,7 @@ def main(
     stage: str = "data",
     base_model: str = DEFAULT_INIT_MODEL,
     init_checkpoint: str = "",
+    train_dataset: str = TRAIN_JSONL,
     base_yaml: str = DEFAULT_BASE_YAML,
     baseline_model: str = DEFAULT_BASELINE_MODEL,
     hf_model_repo: str = DEFAULT_HF_MODEL_REPO,
@@ -401,7 +403,8 @@ def main(
         print("Dataset:", run_data.remote(hf_dataset_repo=hf_dataset_repo, seed=seed))
     elif stage == "sft":
         print("SFT:", run_sft.remote(
-            base_model=init, base_yaml=base_yaml, output_subdir=output_subdir, learning_rate=learning_rate,
+            base_model=init, baseline_model=baseline_model, base_yaml=base_yaml, dataset_source=train_dataset,
+            output_subdir=output_subdir, learning_rate=learning_rate,
             num_epochs=num_epochs, hf_model_repo=hf_model_repo, merge_and_push=merge_and_push,
             lora_target_modules=lora_target_modules, attn_impl=attn_impl, seed=seed,
         ))
@@ -410,7 +413,8 @@ def main(
     elif stage == "all":
         print("Dataset:", run_data.remote(hf_dataset_repo=hf_dataset_repo, seed=seed))
         res = run_sft.remote(
-            base_model=init, base_yaml=base_yaml, output_subdir=output_subdir, learning_rate=learning_rate,
+            base_model=init, baseline_model=baseline_model, base_yaml=base_yaml, dataset_source=train_dataset,
+            output_subdir=output_subdir, learning_rate=learning_rate,
             num_epochs=num_epochs, hf_model_repo=hf_model_repo, merge_and_push=True,
             lora_target_modules=lora_target_modules, attn_impl=attn_impl, seed=seed,
         )
