@@ -305,7 +305,11 @@ class EfficiencyCallback(transformers.TrainerCallback):
     def on_log(self, args, state, control, logs, **kwargs):
         if self._is_warmup_step(state):
             return
-        self._record_pending_steps()
+        # Leave the just-finished step's CUDA event in flight so logging_steps=1 does not stall the GPU.
+        if len(self._pending_steps) > 1:
+            latest = self._pending_steps.pop()
+            self._record_pending_steps()
+            self._pending_steps.append(latest)
         logs.update(asdict(self.time))
         logs.update(asdict(self.tps))
         logs.update(asdict(self.data_wait))

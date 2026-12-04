@@ -33,9 +33,60 @@ _CROSSING_TAPS_ATTR = "_inkling2_crossing_taps"
 _RESTARTS_ATTR = "_inkling2_restarts"
 
 
+@torch.compile(dynamic=True)
+def _compiled_router_sigmoid(
+    hidden_states: torch.Tensor,
+    weight: torch.Tensor,
+    bias: torch.Tensor,
+    top_k: int,
+    routed_scaling_factor: float,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    flat = hidden_states.float().reshape(-1, weight.shape[1])
+    logits = F.linear(flat, weight.float())
+    scores = torch.sigmoid(logits)
+    indices = torch.topk(scores + bias, top_k, dim=-1, sorted=False).indices
+    weights = scores.gather(1, indices)
+    weights = weights / (weights.sum(dim=-1, keepdim=True) + _TOPK_WEIGHT_NORM_EPS)
+    return logits, weights * routed_scaling_factor, indices
+
+
+@torch.compile(dynamic=True)
+def _compiled_attn_residual_core(
+    block_states: torch.Tensor,
+    partial_block_states: torch.Tensor,
+    norm_weight: torch.Tensor | None,
+    norm_eps: float,
+    queries: torch.Tensor,
+) -> torch.Tensor:
+    stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
+    hidden_size = stacked_states.shape[-1]
+    stacked_states = F.rms_norm(
+        stacked_states,
+        (hidden_size,),
+        norm_weight.float() if norm_weight is not None else None,
+        norm_eps,
+    )
+    weights = (stacked_states @ queries.float().T * (hidden_size**-0.5)).softmax(dim=-2)
+    return weights.transpose(-1, -2) @ stacked_states
+
+
+@torch.compile(dynamic=True)
+def _compiled_message_gate_tail(
+    hidden_states: torch.Tensor,
+    message: torch.Tensor,
+    forget_pre: torch.Tensor,
+    message_pre: torch.Tensor,
+) -> torch.Tensor:
+    return (1.0 - torch.tanh(forget_pre)) * hidden_states + torch.tanh(message_pre) * message
+
+
 def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """The upstream router matmuls fp32 hidden states against a weight transformers pins to fp32; the toolkit trains
     that weight at the run dtype (FSDP2 takes one dtype per shard group), so it is upcast at use."""
+    if self.score_fn is torch.sigmoid:
+        return _compiled_router_sigmoid(
+            hidden_states, self.weight, self.e_score_correction_bias, self.top_k, self.routed_scaling_factor
+        )
     flat = hidden_states.float().reshape(-1, self.hidden_dim)
     logits = F.linear(flat, self.weight.float())
     scores = self.score_fn(logits)
@@ -46,17 +97,14 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
 
 
 def _block_attention_residual_forward(self, block_states, partial_block_states):
-    """Each position's queries attend over its block states, as two matmuls and a softmax over the blocks. Under SDPA the
-    memory-efficient kernel's backward holds a gradient tile of a whole query block per position, three times this peak
-    at Inkling-2-Small's width; upstream's attention interface runs the eager attention for this family, the same two
-    matmuls."""
-    stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
-    stacked_states = self.norm(stacked_states)
-    hidden_size = stacked_states.shape[-1]
-    queries = self.query.float().view(-1, hidden_size)
-    # [..., blocks, queries], normalized over the blocks
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
-    return (weights.transpose(-1, -2) @ stacked_states).unbind(-2)
+    """Each position's queries attend over its block states, fused via torch.compile."""
+    hidden_size = partial_block_states.shape[-1]
+    norm_w = getattr(self.norm, 'weight', None)
+    norm_eps = float(getattr(self.norm, 'variance_epsilon', getattr(self.norm, 'eps', 1e-6)))
+    out = _compiled_attn_residual_core(
+        block_states, partial_block_states, norm_w, norm_eps, self.query.view(-1, hidden_size)
+    )
+    return out.unbind(-2)
 
 
 def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
@@ -67,27 +115,22 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
 
 
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
-    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
-    inputs against the weights it pins to fp32, which the run dtype casts."""
+    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message`` with compiled epilogue."""
     hidden_states, message = hidden_states.float(), message.float()
     gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
     gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
-    forget_gate = torch.tanh(_gate_projection(self.forget_gate_proj, gate_hidden_states))
-    message_gate = torch.tanh(_gate_projection(self.message_gate_proj, gate_hidden_states))
-    return (1 - forget_gate) * hidden_states + message_gate * message
+    forget_pre = _gate_projection(self.forget_gate_proj, gate_hidden_states)
+    message_pre = _gate_projection(self.message_gate_proj, gate_hidden_states)
+    return _compiled_message_gate_tail(hidden_states, message, forget_pre, message_pre)
 
 
 def _message_attention_residual_forward(self, block_states, partial_block_states, loop_layer_idx):
-    """Inkling-2-Mini's messages: a looped layer's four queries (query, key, value, MLP) attend over the previous
-    pass's block states, as :func:`_block_attention_residual_forward`. Upstream hands them to the attention interface,
-    which under ``inkling2_relative_flex`` would run the toolkit kernel on a call that has no heads."""
-    stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
-    stacked_states = self.norm(stacked_states)
-    hidden_size = stacked_states.shape[-1]
-    queries = self.query[loop_layer_idx].float()
-    # [..., blocks, 4], normalized over the blocks -> [..., 4, hidden]
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
-    return weights.transpose(-1, -2) @ stacked_states
+    """Inkling-2-Mini's messages: fused via torch.compile."""
+    norm_w = getattr(self.norm, 'weight', None)
+    norm_eps = float(getattr(self.norm, 'variance_epsilon', getattr(self.norm, 'eps', 1e-6)))
+    return _compiled_attn_residual_core(
+        block_states, partial_block_states, norm_w, norm_eps, self.query[loop_layer_idx]
+    )
 
 
 def _relative_distance_forward(upstream):
@@ -325,6 +368,18 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
 
 
+def _native_gemma_rmsnorm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+    weight = getattr(self, 'weight', None)
+    eps = float(getattr(self, 'variance_epsilon', getattr(self, 'eps', 1e-6)))
+    out = F.rms_norm(
+        hidden_states.float(),
+        (hidden_states.shape[-1],),
+        weight.float() if weight is not None else None,
+        eps,
+    )
+    return out.to(hidden_states.dtype)
+
+
 def apply_inkling2_patches() -> None:
     """Inkling 2's and Inkling-2-Mini's modules, each patched once."""
     _patch_module(inkling2_modeling, "Inkling2", ("SlidingDecoderLayer", "FullDecoderLayer"))
@@ -349,3 +404,12 @@ def apply_inkling2_patches() -> None:
     # FSDP2 wrap's forward-input cast would round them to the run dtype at every looped layer, so it is left off.
     for name in ("SlidingLoopDecoderLayer", "FullLoopDecoderLayer"):
         setattr(getattr(inkling2_loop_modeling, f"Inkling2Loop{name}"), FP32_INTERLAYER_RESIDUAL_ATTR, True)
+    for mod, cls_name in (
+        (inkling2_modeling, "Inkling2RMSNorm"),
+        (inkling2_modeling, "Inkling2UnweightedRMSNorm"),
+        (inkling2_loop_modeling, "Inkling2LoopRMSNorm"),
+        (inkling2_loop_modeling, "Inkling2LoopUnweightedRMSNorm"),
+    ):
+        norm_cls = getattr(mod, cls_name, None)
+        if norm_cls is not None and norm_cls.forward is not _native_gemma_rmsnorm_forward:
+            patch_layer_forward(norm_cls, _native_gemma_rmsnorm_forward)

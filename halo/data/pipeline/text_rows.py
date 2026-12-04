@@ -180,3 +180,47 @@ def build_text_row_processor(
         return {"input_ids": ids, "attention_mask": [1] * len(ids)}
 
     return process_row
+
+def build_text_batch_processor(
+    tokenizer: PreTrainedTokenizer,
+    max_length: int,
+    text_field: str = "text",
+    append_eos: bool = True,
+    truncate: bool = True,
+    include_attention_mask: bool = True,
+) -> Callable[[dict[str, list[Any]]], dict[str, list[Any]]]:
+    """Batched raw-text tokenizer: uses Rust encode_batch_fast when available, drops empty/non-str rows
+    inline (skipping a second full-dataset filter pass), and omits attention_mask when packing."""
+    eos_id = tokenizer.eos_token_id
+    add_eos = append_eos and eos_id is not None
+    cap = (max_length - 1 if add_eos else max_length) if truncate else None
+    backend = getattr(tokenizer, "backend_tokenizer", None)
+    use_fast_backend = backend is not None and hasattr(backend, "encode_batch_fast")
+
+    def process_batch(batch: dict[str, list[Any]]) -> dict[str, list[Any]]:
+        texts = batch.get(text_field, ())
+        valid_texts = [t for t in texts if isinstance(t, str) and t]
+        if not valid_texts:
+            return {"input_ids": [], "attention_mask": []} if include_attention_mask else {"input_ids": []}
+        if use_fast_backend:
+            encodings = backend.encode_batch_fast(valid_texts, add_special_tokens=False)
+            all_ids = [enc.ids for enc in encodings]
+        else:
+            all_ids = tokenizer(
+                valid_texts,
+                add_special_tokens=False,
+                truncation=False,
+                return_attention_mask=False,
+            )["input_ids"]
+        if cap is not None or add_eos:
+            for i, ids in enumerate(all_ids):
+                if cap is not None and len(ids) > cap:
+                    ids = ids[:cap]
+                if add_eos:
+                    ids.append(eos_id)
+                all_ids[i] = ids
+        if include_attention_mask:
+            return {"input_ids": all_ids, "attention_mask": [[1] * len(ids) for ids in all_ids]}
+        return {"input_ids": all_ids}
+
+    return process_batch

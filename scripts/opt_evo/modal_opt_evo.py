@@ -45,6 +45,12 @@ else:
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.opt_evo.code_patches import (  # noqa: E402
+    CODE_PATCH_SPECS,
+    TRACK_CODE_PATCHES,
+    apply_code_patches,
+    restore_code_patches,
+)
 from scripts.opt_evo.genome import (  # noqa: E402
     TRACK_SPECS,
     HaloGenome,
@@ -203,8 +209,9 @@ def _run_compare_in_container(
         backup_cfg = work_dir / "orig_config.yaml"
         shutil.copy2(src_cfg, backup_cfg)
 
-        overrides = {} if genome.mutation_op == "baseline" else genome_to_config_overrides(genome)
-        env = {**os.environ, **genome_to_env(genome)}
+        is_code_evo = genome.mutation_op.startswith("code_") or bool(genome.code_patches)
+        overrides = {} if (genome.mutation_op == "baseline" or is_code_evo) else genome_to_config_overrides(genome)
+        env = dict(os.environ) if is_code_evo else {**os.environ, **genome_to_env(genome)}
         cmd = genome_to_compare_command(
             genome,
             mode="measure",
@@ -213,7 +220,10 @@ def _run_compare_in_container(
         )
         cmd += ["--timeout", str(timeout_s)]
 
+        code_backups: dict[str, str] = {}
         try:
+            if genome.code_patches:
+                code_backups = apply_code_patches(repo, genome.code_patches, patch_params=genome.genes)
             _apply_overrides_to_config(src_cfg, overrides)
             proc = subprocess.run(
                 cmd,
@@ -226,6 +236,8 @@ def _run_compare_in_container(
             )
         finally:
             shutil.copy2(backup_cfg, src_cfg)
+            if code_backups:
+                restore_code_patches(repo, code_backups)
 
         wall_s = round(time.monotonic() - started, 2)
         if proc.returncode != 0:
@@ -261,9 +273,11 @@ def _run_compare_in_container(
             "speedup_x": speedup_x,
             "step1_loss": measure_result.get("step1_loss"),
             "last_loss": measure_result.get("last_loss"),
+            "content_sha256": measure_result.get("content_sha256"),
             "time_to_first_step_s": measure_result.get("time_to_first_step_s"),
             "wall_seconds": wall_s,
             "gpu_name": str(measure_result.get("gpu_name") or ("Modal CPU-16" if is_prep else "NVIDIA H200")),
+            "code_patches": list(genome.code_patches),
             "raw_measure": measure_result,
         }
     except Exception as exc:  # noqa: BLE001
@@ -508,6 +522,167 @@ def _focused_mutate_for_row(
     )
 
 
+def _code_patch_mutate(
+    parent: HaloGenome,
+    rng: random.Random,
+    genome_id: str,
+    generation: int,
+) -> HaloGenome:
+    """Mutate real Halo code-level patches (and baked tokenization batch size for CPU16)."""
+    pool = list(TRACK_CODE_PATCHES.get(parent.track_id, ()))
+    current = set(parent.code_patches)
+    new_genes = dict(parent.genes)
+    changed: list[str] = []
+
+    if pool:
+        k = rng.choice((1, 2)) if len(pool) >= 2 else 1
+        for pid in rng.sample(pool, k=min(k, len(pool))):
+            if pid in current:
+                current.remove(pid)
+                changed.append(f"-{pid}")
+            else:
+                current.add(pid)
+                changed.append(f"+{pid}")
+
+    if is_preparation_row(parent.row_id) and "fast_batched_text_tokenization" in current:
+        choices = (1024, 2048, 4096, 8192)
+        old_bs = int(new_genes.get("tokenization_batch_size", 2048))
+        if not changed or rng.random() < 0.6:
+            alts = [c for c in choices if c != old_bs]
+            if alts:
+                nv = rng.choice(alts)
+                new_genes["tokenization_batch_size"] = nv
+                changed.append(f"batch_size:{old_bs}->{nv}")
+
+    ordered = sorted(current)
+    return HaloGenome(
+        genome_id=genome_id,
+        track_id=parent.track_id,
+        row_id=parent.row_id,
+        point=parent.point,
+        genes=new_genes,
+        generation=generation,
+        parent_ids=[parent.genome_id],
+        mutation_op="code_mutate",
+        mutation_summary="; ".join(changed) or "code-probe",
+        code_patches=ordered,
+    )
+
+
+def _code_patch_crossover(
+    pa: HaloGenome,
+    pb: HaloGenome,
+    rng: random.Random,
+    genome_id: str,
+    generation: int,
+) -> HaloGenome:
+    """Combine code patches from two elite parents."""
+    pool = list(TRACK_CODE_PATCHES.get(pa.track_id, ()))
+    sa, sb = set(pa.code_patches), set(pb.code_patches)
+    child_set: set[str] = set()
+    for pid in pool:
+        in_a, in_b = pid in sa, pid in sb
+        if in_a and in_b:
+            child_set.add(pid)
+        elif in_a or in_b:
+            if rng.random() < 0.65:
+                child_set.add(pid)
+    new_genes = dict(pa.genes)
+    if is_preparation_row(pa.row_id):
+        new_genes["tokenization_batch_size"] = rng.choice(
+            (
+                int(pa.genes.get("tokenization_batch_size", 2048)),
+                int(pb.genes.get("tokenization_batch_size", 2048)),
+            )
+        )
+    ordered = sorted(child_set)
+    return HaloGenome(
+        genome_id=genome_id,
+        track_id=pa.track_id,
+        row_id=pa.row_id,
+        point=pa.point,
+        genes=new_genes,
+        generation=generation,
+        parent_ids=[pa.genome_id, pb.genome_id],
+        mutation_op="code_crossover",
+        mutation_summary="xover(" + "+".join(ordered) + ")" if ordered else "xover(base)",
+        code_patches=ordered,
+    )
+
+
+def _seed_code_evo_gen0(
+    base: HaloGenome,
+    population_size: int,
+    rng: random.Random,
+) -> list[HaloGenome]:
+    """Seed Gen 0 with high-signal code-patch candidates for the target track."""
+    if base.track_id == "opt-hf":
+        presets: list[tuple[list[str], dict[str, Any], str]] = [
+            (["qwen3_compile_decoder_layers"], {}, "code: qwen3 per-layer torch.compile(dynamic=True)"),
+            (["qwen3_compile_full_model"], {}, "code: qwen3 full-model torch.compile(default)"),
+            (
+                ["qwen3_compile_decoder_layers", "efficiency_defer_log_sync", "token_metrics_defer_sync"],
+                {},
+                "code: qwen3 per-layer compile + defer log sync + async token metrics",
+            ),
+        ]
+    elif base.track_id == "opt-inkling":
+        presets = [
+            (["inkling2_native_rmsnorm", "sft_masked_metrics"], {}, "code: inkling2 native rmsnorm + masked metrics"),
+            (
+                ["inkling2_native_rmsnorm", "inkling2_compiled_loop_ops", "sft_masked_metrics"],
+                {},
+                "code: inkling2 native rmsnorm + compiled loop ops + masked metrics",
+            ),
+            (
+                [
+                    "inkling2_native_rmsnorm",
+                    "inkling2_compiled_loop_ops",
+                    "inkling2_flex_fastpath",
+                    "sft_masked_metrics",
+                    "efficiency_defer_log_sync",
+                ],
+                {},
+                "code: inkling2 full stack (native rmsnorm + compiled loop + flex fastpath + masked + defer sync)",
+            ),
+        ]
+    else:
+        presets = [
+            (["fast_batched_text_tokenization"], {"tokenization_batch_size": 2048}, "code: batched encode_batch_fast (2048) + inline filter"),
+            (["pin_worker_tokenizer_threads"], {}, "code: pin Rayon/OMP threads=1 in multi-worker map"),
+            (
+                ["fast_batched_text_tokenization", "pin_worker_tokenizer_threads"],
+                {"tokenization_batch_size": 4096},
+                "code: batched encode_batch_fast (4096) + inline filter + pin threads=1",
+            ),
+        ]
+
+    children: list[HaloGenome] = []
+    for slot in range(1, population_size):
+        gid = f"{base.track_id}-g00-c{slot:02d}"
+        if slot - 1 < len(presets):
+            pids, gene_ovr, summary = presets[slot - 1]
+            new_genes = dict(base.genes)
+            new_genes.update(gene_ovr)
+            children.append(
+                HaloGenome(
+                    genome_id=gid,
+                    track_id=base.track_id,
+                    row_id=base.row_id,
+                    point=base.point,
+                    genes=new_genes,
+                    generation=0,
+                    parent_ids=[base.genome_id],
+                    mutation_op="code_seed",
+                    mutation_summary=summary,
+                    code_patches=sorted(pids),
+                )
+            )
+        else:
+            children.append(_code_patch_mutate(base, rng, gid, generation=0))
+    return children
+
+
 def _run_parallel_track_on_modal(
     track_id: str,
     row_id: str,
@@ -516,6 +691,7 @@ def _run_parallel_track_on_modal(
     population_size: int,
     output_dir: Path,
     seed: int = 42,
+    code_evo: bool = False,
 ) -> dict[str, Any]:
     """Run one real genetic optimization track on Modal with parallel per-generation evaluation."""
     from scripts.opt_evo.evo_engine import (  # noqa: E402
@@ -551,13 +727,42 @@ def _run_parallel_track_on_modal(
     base_ms = float(base_raw["step_time_ms"])
     base_tps = float(base_raw["tokens_per_sec"])
     base_vram = float(base_raw["peak_vram_gb"])
+    base_step1_loss = base_raw.get("step1_loss")
+    base_last_loss = base_raw.get("last_loss")
+    base_sha256 = base_raw.get("content_sha256")
     print(
-        f"[{track_id}] BASELINE measured: step={base_ms:.1f}ms | rate={base_tps:.1f} | vram={base_vram:.1f}GB",
+        f"[{track_id}] BASELINE measured: step={base_ms:.1f}ms | rate={base_tps:.1f} | "
+        f"vram={base_vram:.1f}GB | step1_loss={base_step1_loss} | last_loss={base_last_loss} | sha={base_sha256}",
         flush=True,
     )
 
+    def _check_parity(raw: dict[str, Any]) -> tuple[bool, str | None]:
+        """Verify numerical loss parity (SFT) or bit-exact SHA-256 parity (tokenization)."""
+        if is_prep:
+            cand_sha = raw.get("content_sha256")
+            if base_sha256 and cand_sha and cand_sha != base_sha256:
+                return False, f"SHA-256 mismatch: {cand_sha} != {base_sha256}"
+            return True, None
+        c_s1 = raw.get("step1_loss")
+        c_last = raw.get("last_loss")
+        if base_step1_loss is not None and c_s1 is not None and abs(float(base_step1_loss)) > 1e-6:
+            rel1 = abs(float(c_s1) - float(base_step1_loss)) / abs(float(base_step1_loss))
+            if rel1 > 0.015:
+                return False, f"step1_loss parity fail: {c_s1:.4f} vs base {base_step1_loss:.4f} ({rel1*100:.2f}%)"
+        if base_last_loss is not None and c_last is not None and abs(float(base_last_loss)) > 1e-6:
+            rel_last = abs(float(c_last) - float(base_last_loss)) / abs(float(base_last_loss))
+            if rel_last > 0.05:
+                return False, f"last_loss parity fail: {c_last:.4f} vs base {base_last_loss:.4f} ({rel_last*100:.2f}%)"
+        return True, None
+
     def _to_candidate(g: HaloGenome, raw: dict[str, Any]) -> EvaluatedCandidate:
         valid = bool(raw.get("valid", False))
+        err = raw.get("error")
+        if valid and g.mutation_op != "baseline":
+            parity_ok, parity_err = _check_parity(raw)
+            if not parity_ok:
+                valid = False
+                err = parity_err
         step_ms = float(raw.get("step_time_ms", 0.0))
         tps = float(raw.get("tokens_per_sec", 0.0))
         vram = float(raw.get("peak_vram_gb", 0.0))
@@ -578,8 +783,8 @@ def _run_parallel_track_on_modal(
             time_to_first_step_s=raw.get("time_to_first_step_s"),
             wall_seconds=float(raw.get("wall_seconds", 0.0)),
             gpu_name=str(raw.get("gpu_name", "Modal CPU-16" if is_prep else "NVIDIA H200")),
-            evaluator="modal_h200" if not is_prep else "modal_cpu16",
-            error=raw.get("error"),
+            evaluator=("modal_code_cpu16" if is_prep else "modal_code_h200") if code_evo else ("modal_cpu16" if is_prep else "modal_h200"),
+            error=err,
             raw_result=raw,
         )
         return EvaluatedCandidate(
@@ -587,8 +792,8 @@ def _run_parallel_track_on_modal(
             metrics=m,
             timestamp=time.time(),
             compare_cmd=genome_to_compare_command(g, mode="measure", root_dir=f"{MOUNT_ROOT}/reference"),
-            config_overrides=genome_to_config_overrides(g),
-            env_overrides=genome_to_env(g),
+            config_overrides={} if code_evo else genome_to_config_overrides(g),
+            env_overrides={} if code_evo else genome_to_env(g),
             diff_from_baseline=diff_genomes(base, g),
         )
 
@@ -647,13 +852,19 @@ def _run_parallel_track_on_modal(
 
     # Gen 0 remaining candidates
     g0_children: list[HaloGenome] = []
-    for slot in range(1, population_size):
-        for _ in range(12):
-            cand_g = _focused_mutate_for_row(base, rng, f"{track_id}-g00-c{slot:02d}", generation=0)
+    if code_evo:
+        for cand_g in _seed_code_evo_gen0(base, population_size, rng):
             if cand_g.fingerprint() not in seen_fps:
                 seen_fps.add(cand_g.fingerprint())
                 g0_children.append(cand_g)
-                break
+    else:
+        for slot in range(1, population_size):
+            for _ in range(12):
+                cand_g = _focused_mutate_for_row(base, rng, f"{track_id}-g00-c{slot:02d}", generation=0)
+                if cand_g.fingerprint() not in seen_fps:
+                    seen_fps.add(cand_g.fingerprint())
+                    g0_children.append(cand_g)
+                    break
     g0_eval = _eval_batch_parallel(g0_children)
     all_candidates.extend(g0_eval)
     population = [all_candidates[0]] + g0_eval
@@ -668,16 +879,27 @@ def _run_parallel_track_on_modal(
         for slot in range(1, max(1, population_size - len(elites)) + 1):
             gid = f"{track_id}-g{gen:02d}-c{slot:02d}"
             chosen: HaloGenome | None = None
-            for _ in range(12):
-                if len(valid_pool) >= 2 and rng.random() < 0.35:
-                    pa, pb = rng.sample(valid_pool, 2)
-                    c_g = crossover_genomes(pa.genome, pb.genome, rng, genome_id=gid, generation=gen)
-                    c_g = _focused_mutate_for_row(c_g, rng, genome_id=gid, generation=gen)
-                    c_g.parent_ids = [pa.genome.genome_id, pb.genome.genome_id]
-                    c_g.mutation_op = "crossover+mutate"
+            for _ in range(16):
+                if code_evo:
+                    if len(valid_pool) >= 2 and rng.random() < 0.35:
+                        pa, pb = rng.sample(valid_pool, 2)
+                        c_g = _code_patch_crossover(pa.genome, pb.genome, rng, genome_id=gid, generation=gen)
+                        c_g = _code_patch_mutate(c_g, rng, genome_id=gid, generation=gen)
+                        c_g.parent_ids = [pa.genome.genome_id, pb.genome.genome_id]
+                        c_g.mutation_op = "code_crossover+mutate"
+                    else:
+                        parent = max(rng.sample(valid_pool, k=min(2, len(valid_pool))), key=lambda x: x.metrics.fitness)
+                        c_g = _code_patch_mutate(parent.genome, rng, genome_id=gid, generation=gen)
                 else:
-                    parent = max(rng.sample(valid_pool, k=min(2, len(valid_pool))), key=lambda x: x.metrics.fitness)
-                    c_g = _focused_mutate_for_row(parent.genome, rng, genome_id=gid, generation=gen)
+                    if len(valid_pool) >= 2 and rng.random() < 0.35:
+                        pa, pb = rng.sample(valid_pool, 2)
+                        c_g = crossover_genomes(pa.genome, pb.genome, rng, genome_id=gid, generation=gen)
+                        c_g = _focused_mutate_for_row(c_g, rng, genome_id=gid, generation=gen)
+                        c_g.parent_ids = [pa.genome.genome_id, pb.genome.genome_id]
+                        c_g.mutation_op = "crossover+mutate"
+                    else:
+                        parent = max(rng.sample(valid_pool, k=min(2, len(valid_pool))), key=lambda x: x.metrics.fitness)
+                        c_g = _focused_mutate_for_row(parent.genome, rng, genome_id=gid, generation=gen)
                 if c_g.fingerprint() not in seen_fps:
                     seen_fps.add(c_g.fingerprint())
                     chosen = c_g
@@ -740,6 +962,7 @@ if modal is not None:
         out: str = "data/opt_evo",
         campaign: bool = False,
         tracks: str = "",
+        code_evo: bool = False,
         export_html: str = "data/opt_evo/dashboard.html",
         export_html_extra: str = "",
         dry_run: bool = False,
@@ -756,8 +979,9 @@ if modal is not None:
                 if tracks
                 else list(CAMPAIGN_TRACK_ROWS.keys())
             )
+            mode_label = "CODE-LEVEL PATCH" if code_evo else "CONFIG/ENV"
             print(
-                f"[modal_opt_evo] Starting REAL Modal campaign across {len(selected)} tracks "
+                f"[modal_opt_evo] Starting REAL Modal {mode_label} campaign across {len(selected)} tracks "
                 f"({generations} gens x {population} pop): {selected}",
                 flush=True,
             )
@@ -776,6 +1000,7 @@ if modal is not None:
                         population,
                         out_dir,
                         42 + idx * 101,
+                        code_evo,
                     )
                     fut_map[fut] = tid
                 for fut in concurrent.futures.as_completed(fut_map):
@@ -786,7 +1011,7 @@ if modal is not None:
             state = {
                 "schema_version": "halo-opt-evo/v1",
                 "generated_at": time.time(),
-                "evaluator": "modal_h200+cpu16_live",
+                "evaluator": "modal_code_evo_h200+cpu16_live" if code_evo else "modal_h200+cpu16_live",
                 "track_order": list(ordered_payloads.keys()),
                 "reference_matrix": {
                     "total_rows": row_matrix["total_rows"],
@@ -795,7 +1020,7 @@ if modal is not None:
                 },
                 "tracks": ordered_payloads,
             }
-            dash_json = out_dir / "DASHBOARD.json"
+            dash_json = out_dir / ("CODE_DASHBOARD.json" if code_evo else "DASHBOARD.json")
             dash_json.write_text(json.dumps(state, indent=2) + "\n")
             if export_html:
                 export_static_html(state, Path(export_html))
@@ -803,15 +1028,17 @@ if modal is not None:
             if export_html_extra:
                 export_static_html(state, Path(export_html_extra))
                 print(f"[modal_opt_evo] Exported dashboard HTML -> {export_html_extra}", flush=True)
-            print("\n=== REAL MODAL GENETIC OPTIMIZATION SUMMARY ===", flush=True)
+            print(f"\n=== REAL MODAL {mode_label} GENETIC OPTIMIZATION SUMMARY ===", flush=True)
             for tid, tp in ordered_payloads.items():
                 b = tp["baseline"]["metrics"]
                 l = tp["leader"]["metrics"]
+                patches = tp["leader"]["genome"].get("code_patches", [])
                 print(
                     f"  {tid:13s} | {tp['row_id']:38s} | "
                     f"base={b['step_time_ms']:8.1f}ms ({b['tokens_per_sec']:10.1f}/s) -> "
                     f"best={l['step_time_ms']:8.1f}ms ({l['tokens_per_sec']:10.1f}/s) | "
-                    f"speedup={l['speedup_x']:.3f}x | vram={l['peak_vram_gb']:.1f}GB",
+                    f"speedup={l['speedup_x']:.3f}x | vram={l['peak_vram_gb']:.1f}GB | "
+                    f"loss={b.get('step1_loss')}->{l.get('step1_loss')} | patches={patches}",
                     flush=True,
                 )
             return
@@ -826,5 +1053,5 @@ if modal is not None:
         row_id, pt, _ = CAMPAIGN_TRACK_ROWS.get(track, (TRACK_SPECS[track].primary_row, TRACK_SPECS[track].primary_point, "h200_1gpu"))
         if point:
             pt = point
-        tp = _run_parallel_track_on_modal(track, row_id, pt, generations, population, out_dir)
+        tp = _run_parallel_track_on_modal(track, row_id, pt, generations, population, out_dir, code_evo=code_evo)
         print(f"[modal_opt_evo] Finished {track}: speedup={tp['leader']['metrics']['speedup_x']:.3f}x", flush=True)
