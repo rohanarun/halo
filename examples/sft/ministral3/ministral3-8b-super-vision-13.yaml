@@ -1,0 +1,42 @@
+# Super-Vision 13-task VLM LoRA SFT — Ministral 3 8B (mistral3: Pixtral tower + ministral3 text), 1x H200.
+# Launched via scripts/vision/super_vision_13/modal_sv13_runner.py (--base-yaml this file).
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+use_liger_kernel: false
+
+dataset:
+- /mnt/halo/data/super_vision_13/train.jsonl
+conversation_field: messages
+images_field: images
+test_size: 0.02
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+# language model projections only (a plain name list would also hit the Pixtral tower)
+lora_target_modules: '.*language_model\.layers\.\d+\.(self_attn\.(q_proj|k_proj|v_proj|o_proj)|mlp\.(gate_proj|up_proj|down_proj))'
+
+packing: false            # VLM collator rejects packing/padding-free
+max_length: 6144          # collator raises on over-length; leave room for vision tokens
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2.0
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 2.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 30
+
+output_dir: checkpoints/ministral3-8b-super-vision-13
+save_steps: 200
+eval_strategy: steps
+eval_steps: 200
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: none
+remove_unused_columns: false
+dataloader_num_workers: 2
+
+assistant_message_template: "[/INST]"

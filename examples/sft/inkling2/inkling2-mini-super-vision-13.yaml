@@ -1,0 +1,42 @@
+# Super-Vision 13-task VLM LoRA SFT — Inkling-2-Mini, 1x H200 (EP1, experts frozen, text-tower attention LoRA).
+# Launched via scripts/vision/super_vision_13/modal_sv13_runner.py (--base-yaml this file).
+model_name_or_path: thinkingmachines/Inkling-2-Mini
+pad_token: "<|endoftext|>"
+moe_balancing: none
+
+dataset:
+- /mnt/halo/data/super_vision_13/train.jsonl
+conversation_field: messages
+images_field: images
+test_size: 0.02
+assistant_message_template: "<|message_model|>"
+
+use_peft: true
+lora_r: 32
+lora_alpha: 64
+lora_dropout: 0.0
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear'
+
+packing: false            # images require padding-free off
+max_length: 8192
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 8
+num_train_epochs: 2.0
+gradient_checkpointing_kwargs:
+  use_reentrant: true
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 20
+
+output_dir: checkpoints/inkling2-mini-super-vision-13
+save_steps: 200
+eval_strategy: steps
+eval_steps: 200
+save_total_limit: 2
+save_only_model: true
+logging_steps: 1
+logging_first_step: true
+report_to: none
+remove_unused_columns: false
+dataloader_num_workers: 2
