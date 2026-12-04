@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Gemma 4 E4B"
 
-description: "Post-trains google/gemma-4-E4B-it with Halo VLM SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward from 0.4014 to 0.5986 (+0.1972, 1.49x) and macro format validity from 35.9% to 88.5% across 78 held-out examples (6 per task). Also includes a two-stage open-vocabulary polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x)."
+description: "Post-trains google/gemma-4-E4B-it with two-round Halo VLM SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.4014 to 0.6686 (+0.2671, 1.67x) and macro format validity from 35.9% to 94.9% across 78 held-out examples (6 per task). Also includes a two-stage open-vocabulary polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x)."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -46,26 +46,26 @@ result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
   unit: "reward"
   baseline: 0.4014
-  value: 0.5986
+  value: 0.6686
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), google/gemma-4-E4B-it vs rohanarun/Super-Vision (Halo VLM LoRA SFT r=32, alpha=64, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, attn_implementation=eager"
+  conditions: "1x H200 (141 GB), google/gemma-4-E4B-it vs rohanarun/Super-Vision (Round-2 Halo VLM LoRA SFT r=32, alpha=64 on targeted hard-task upsampled curriculum, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, attn_implementation=eager"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.4014, value: 0.5986}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.3590, value: 0.8846}
-    - {label: "open_vocab_seg (n=6)", baseline: 0.0416, value: 0.3759}
-    - {label: "referring_seg (n=6)", baseline: 0.2277, value: 0.5072}
-    - {label: "pointing_count (n=6)", baseline: 0.4143, value: 0.5624}
-    - {label: "pose_keypoints (n=6)", baseline: 0.2449, value: 0.5506}
-    - {label: "gui_grounding (n=6)", baseline: 0.9278, value: 0.9952}
-    - {label: "depth_3d (n=6)", baseline: 0.2593, value: 0.3731}
+    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.4014, value: 0.6686}
+    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.3590, value: 0.9487}
+    - {label: "open_vocab_seg (n=6)", baseline: 0.0416, value: 0.4598}
+    - {label: "referring_seg (n=6)", baseline: 0.2277, value: 0.6243}
+    - {label: "pointing_count (n=6)", baseline: 0.4143, value: 0.6729}
+    - {label: "pose_keypoints (n=6)", baseline: 0.2449, value: 0.6311}
+    - {label: "gui_grounding (n=6)", baseline: 0.9278, value: 0.9975}
+    - {label: "depth_3d (n=6)", baseline: 0.2593, value: 0.4116}
     - {label: "doc_ocr_diagram (n=6)", baseline: 0.1529, value: 0.9998}
-    - {label: "video_tracking (n=6)", baseline: 0.3543, value: 0.2167}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.4291, value: 0.9742}
-    - {label: "meaningful_absence (n=6)", baseline: 0.6595, value: 0.7637}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.6234, value: 0.5333}
-    - {label: "gaze_intent (n=6)", baseline: 0.3313, value: 0.2664}
-    - {label: "causal_hazard (n=6)", baseline: 0.5525, value: 0.6637}
+    - {label: "video_tracking (n=6)", baseline: 0.3543, value: 0.3385}
+    - {label: "counterfactual_physics (n=6)", baseline: 0.4291, value: 0.9778}
+    - {label: "meaningful_absence (n=6)", baseline: 0.6595, value: 0.9095}
+    - {label: "sql_over_pixels (n=6)", baseline: 0.6234, value: 0.5832}
+    - {label: "gaze_intent (n=6)", baseline: 0.3313, value: 0.2544}
+    - {label: "causal_hazard (n=6)", baseline: 0.5525, value: 0.8307}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -111,9 +111,10 @@ builds_on:
   - "OpenImages V7"
 writeup: ""
 artifacts:
+  - "data/smoke_inspect/eval_sv13_gemma4_r2.json"
   - "data/smoke_inspect/eval_sv13_gemma4.json"
   - "data/smoke_inspect/eval_smpo_val50.json"
 agents: []
-notes: "Unified 13-task Super-Vision Halo VLM SFT on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4014 to 0.5986 (+0.1972) and format validity from 35.9% to 88.5% on 78 held-out examples (6/task). Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+notes: "Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4014 to 0.6686 (+0.2671, 1.67x; up from 0.5986 in Round 1) and format validity from 35.9% to 94.9% on 78 held-out examples (6/task). Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Three tasks (video_tracking, sql_over_pixels, gaze_intent) show mild regression relative to base Gemma 4 E4B and are candidates for task-weighted SFT or verifiable-reward RL."
 extra: {model: "google/gemma-4-E4B-it"}
