@@ -19,13 +19,13 @@ schema: 1
 # 1. What this is                                                                               (every track)
 # ------------------------------------------------------------------------------------------------------------
 
-track: "ft-gemma"
+track: "ft-mistral"
 
 partner_tracks: ["modal"]
 
-title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Gemma 4 E4B"
+title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Ministral-3-8B"
 
-description: "Post-trains google/gemma-4-E4B-it with Halo VLM SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward from 0.4014 to 0.5986 (+0.1972, 1.49x) and macro format validity from 35.9% to 88.5% across 78 held-out examples (6 per task). Also includes a two-stage open-vocabulary polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x)."
+description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward from 0.2795 to 0.5237 (+0.2442, 1.87x) and macro format validity from 5.1% to 83.3% across 78 held-out examples (6 per task)."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -33,11 +33,11 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_gemma4.json"
-  config: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_ministral3.json"
+  config: "examples/sft/ministral3/ministral3-8b-super-vision-13.yaml"
   gpus: 1
   hardware: "H200"
-  minutes: 25
+  minutes: 17
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -45,27 +45,27 @@ run:
 result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
   unit: "reward"
-  baseline: 0.4014
-  value: 0.5986
+  baseline: 0.2795
+  value: 0.5237
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), google/gemma-4-E4B-it vs rohanarun/Super-Vision (Halo VLM LoRA SFT r=32, alpha=64, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, attn_implementation=eager"
+  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Halo VLM LoRA SFT r=32, alpha=64 on language_model projections, 2 epochs, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.4014, value: 0.5986}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.3590, value: 0.8846}
-    - {label: "open_vocab_seg (n=6)", baseline: 0.0416, value: 0.3759}
-    - {label: "referring_seg (n=6)", baseline: 0.2277, value: 0.5072}
-    - {label: "pointing_count (n=6)", baseline: 0.4143, value: 0.5624}
-    - {label: "pose_keypoints (n=6)", baseline: 0.2449, value: 0.5506}
-    - {label: "gui_grounding (n=6)", baseline: 0.9278, value: 0.9952}
-    - {label: "depth_3d (n=6)", baseline: 0.2593, value: 0.3731}
-    - {label: "doc_ocr_diagram (n=6)", baseline: 0.1529, value: 0.9998}
-    - {label: "video_tracking (n=6)", baseline: 0.3543, value: 0.2167}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.4291, value: 0.9742}
-    - {label: "meaningful_absence (n=6)", baseline: 0.6595, value: 0.7637}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.6234, value: 0.5333}
-    - {label: "gaze_intent (n=6)", baseline: 0.3313, value: 0.2664}
-    - {label: "causal_hazard (n=6)", baseline: 0.5525, value: 0.6637}
+    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.2795, value: 0.5237}
+    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0513, value: 0.8333}
+    - {label: "open_vocab_seg (n=6)", baseline: 0.3733, value: 0.1461}
+    - {label: "referring_seg (n=6)", baseline: 0.3223, value: 0.1166}
+    - {label: "pointing_count (n=6)", baseline: 0.3827, value: 0.6127}
+    - {label: "pose_keypoints (n=6)", baseline: 0.2258, value: 0.4555}
+    - {label: "gui_grounding (n=6)", baseline: 0.1917, value: 0.9686}
+    - {label: "depth_3d (n=6)", baseline: 0.0292, value: 0.4365}
+    - {label: "doc_ocr_diagram (n=6)", baseline: 0.3576, value: 1.0}
+    - {label: "video_tracking (n=6)", baseline: 0.3789, value: 0.3194}
+    - {label: "counterfactual_physics (n=6)", baseline: 0.2709, value: 0.5649}
+    - {label: "meaningful_absence (n=6)", baseline: 0.3855, value: 0.6398}
+    - {label: "sql_over_pixels (n=6)", baseline: 0.5138, value: 0.5382}
+    - {label: "gaze_intent (n=6)", baseline: 0.0940, value: 0.2820}
+    - {label: "causal_hazard (n=6)", baseline: 0.1082, value: 0.7281}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -81,13 +81,13 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: "rohanarun/Super-Vision"
-  recipe: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --attn_implementation eager --report_to none"
+  checkpoint: "rohanarun/Super-Vision-Ministral3-8B"
+  recipe: "examples/sft/ministral3/ministral3-8b-super-vision-13.yaml"
+  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/ministral3/ministral3-8b-super-vision-13.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --report_to none"
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_gemma4.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_ministral3.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -95,8 +95,8 @@ finetune:
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); synthetic 13-task Super-Vision dataset generation/merge, Halo VLM LoRA SFT + Stage-2 SMPO, and deterministic 13-task & val50 evaluations on 1x H200 (141 GB, ~5.5 GPU-h total) backed by persistent Modal Volume v2 halo-gemma4-seg"
-  url: "https://huggingface.co/rohanarun/Super-Vision"
+  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); 13-task Super-Vision dataset merge, mistralai/Ministral-3-8B-Instruct-2512-BF16 Halo VLM LoRA SFT (2 epochs, max_length=6144, Pixtral tower frozen), LoRA merge, and deterministic 13-task evaluation on 1x H200 (141 GB, ~2.0 GPU-h) backed by persistent Modal Volume v2 halo-gemma4-seg"
+  url: "https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B"
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -106,14 +106,13 @@ final_review: false
 trajectories: []
 builds_on:
   - "whitecircle/halo"
-  - "google/gemma-4-E4B-it"
+  - "mistralai/Ministral-3-8B-Instruct-2512-BF16"
   - "unsloth/sam3.1"
   - "OpenImages V7"
 writeup: ""
 artifacts:
-  - "data/smoke_inspect/eval_sv13_gemma4.json"
-  - "data/smoke_inspect/eval_smpo_val50.json"
+  - "data/smoke_inspect/eval_sv13_ministral3.json"
 agents: []
-notes: "Unified 13-task Super-Vision Halo VLM SFT on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4014 to 0.5986 (+0.1972) and format validity from 35.9% to 88.5% on 78 held-out examples (6/task). Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Three tasks (video_tracking, sql_over_pixels, gaze_intent) show mild regression relative to base Gemma 4 E4B and are candidates for task-weighted SFT or verifiable-reward RL."
-extra: {model: "google/gemma-4-E4B-it"}
+notes: "Unified 13-task Super-Vision Halo VLM SFT on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2795 to 0.5237 (+0.2442, 1.87x) and macro format validity from 5.1% to 83.3% on 78 held-out examples (6/task), improving 10 of 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. Polygon segmentation tasks (open_vocab_seg, referring_seg) and video_tracking show reward regressions relative to base despite improved JSON format compliance and are candidates for task-weighted SFT or verifiable-reward RL."
+extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}
