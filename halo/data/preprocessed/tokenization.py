@@ -247,16 +247,19 @@ def tokenize_dataset(
             truncate=not config.pack_sequences,
             include_attention_mask=not config.pack_sequences,
         )
+        text_only = dataset.select_columns([config.text_field]).with_format("arrow")
         tokenized = coordinated_map(
-            dataset,
+            text_only,
             batch_fn,
             desc=f"tokenizing {split_name}",
             num_proc=num_proc,
             batched=True,
             batch_size=4096,
-            remove_columns=list(dataset.column_names),
+            writer_batch_size=4096,
+            remove_columns=[config.text_field],
         )
-        if len(tokenized) == 0:
+        tokenized = tokenized.with_format(None)
+        if original_len > 0 and len(tokenized) == 0:
             raise ValueError(
                 f"All {original_len} examples were filtered out during tokenization of {split_name!r}."
             )

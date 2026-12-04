@@ -12,10 +12,22 @@ from transformers import Trainer
 from trl import SFTTrainer
 from trl.trainer.utils import entropy_from_logits
 
+try:
+    import triton
+    import triton.language as tl
+
+    _HAS_TRITON = True
+except ImportError:  # pragma: no cover
+    triton = None
+    tl = None
+    _HAS_TRITON = False
+
 from halo.distributed.context_parallel.sequence_chunks import cp_local_targets, cp_shift_against_full_labels
+from halo.kernels.fused_glu import resolve_fused_glu_mul
 from halo.kernels.logprobs import LABEL_IGNORE_INDEX
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
 from halo.models.attention.tree_plan import TREE_ATTENTION_KEY
+from halo.models.introspection.module_tree import backbone_with_layers, decoder_layers
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.models.moe.balancing import expert_load_token_weights
 from halo.models.moe.config_fields import require_router_aux_loss_coef
@@ -69,6 +81,95 @@ def _replace_chunked_nll_loss_type(training_args) -> None:
     training_args.loss_type = "nll"
 
 
+if _HAS_TRITON:
+
+    @triton.jit
+    def _masked_argmax_entropy_kernel(
+        logits_ptr,
+        labels_ptr,
+        out_correct_ptr,
+        out_entropy_ptr,
+        T,
+        V,
+        stride_b,
+        stride_t,
+        stride_v,
+        stride_lb,
+        stride_lt,
+        IGNORE_INDEX: tl.constexpr,
+        BLOCK_V: tl.constexpr,
+    ):
+        pid = tl.program_id(0)
+        b = pid // T
+        t = pid % T
+        label = tl.load(labels_ptr + b * stride_lb + t * stride_lt)
+        if label == IGNORE_INDEX:
+            tl.store(out_correct_ptr + pid, 0)
+            tl.store(out_entropy_ptr + pid, 0.0)
+            return
+
+        row_ptr = logits_ptr + b * stride_b + t * stride_t
+        m = tl.full((), -float("inf"), tl.float32)
+        d = tl.zeros((), tl.float32)
+        s = tl.zeros((), tl.float32)
+        best_val = tl.full((), -float("inf"), tl.float32)
+        best_idx = tl.zeros((), tl.int32)
+
+        for col_start in range(0, V, BLOCK_V):
+            cols = col_start + tl.arange(0, BLOCK_V)
+            in_bounds = cols < V
+            x = tl.load(row_ptr + cols * stride_v, mask=in_bounds, other=-float("inf")).to(tl.float32)
+
+            tile_max = tl.max(x, axis=0)
+            is_tile_max = (x == tile_max) & in_bounds
+            tile_argmax = tl.min(tl.where(is_tile_max, cols, V), axis=0)
+            better = tile_max > best_val
+            best_idx = tl.where(better, tile_argmax, best_idx)
+            best_val = tl.maximum(best_val, tile_max)
+
+            m_new = tl.maximum(m, tile_max)
+            scale = tl.exp(m - m_new)
+            w = tl.exp(x - m_new)
+            x_safe = tl.where(in_bounds, x, 0.0)
+            d = d * scale + tl.sum(w, axis=0)
+            s = s * scale + tl.sum(w * x_safe, axis=0)
+            m = m_new
+
+        entropy = (m + tl.log(d)) - (s / d)
+        correct = (best_idx.to(tl.int64) == label).to(tl.int32)
+        tl.store(out_correct_ptr + pid, correct)
+        tl.store(out_entropy_ptr + pid, entropy)
+
+
+def _fused_masked_argmax_entropy(
+    shift_logits: torch.Tensor, shift_labels: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Single-pass Triton online argmax + entropy on unmasked completion tokens only (no copy, no host sync)."""
+    B, T, V = shift_logits.shape
+    N = B * T
+    out_correct = torch.empty(N, dtype=torch.int32, device=shift_logits.device)
+    out_entropy = torch.empty(N, dtype=torch.float32, device=shift_logits.device)
+    if N == 0:
+        return out_correct.sum(), out_entropy.sum()
+    _masked_argmax_entropy_kernel[(N,)](
+        shift_logits,
+        shift_labels,
+        out_correct,
+        out_entropy,
+        T,
+        V,
+        shift_logits.stride(0),
+        shift_logits.stride(1),
+        shift_logits.stride(2),
+        shift_labels.stride(0),
+        shift_labels.stride(1),
+        IGNORE_INDEX=LABEL_IGNORE_INDEX,
+        BLOCK_V=4096,
+        num_warps=8,
+    )
+    return out_correct.sum(), out_entropy.sum()
+
+
 @torch.no_grad()
 def _record_loss_metrics(
     metrics: WorldMetrics, outputs, inputs, labels, cp_shard: tuple[int, int] | None, *, training: bool
@@ -84,8 +185,19 @@ def _record_loss_metrics(
             shift_logits, shift_labels = logits[:, logits.size(1) - labels.size(1) : -1], labels[:, 1:]
         mask = shift_labels != LABEL_IGNORE_INDEX
         tokens = mask.sum()
-        metrics.fraction("mean_token_accuracy", ((shift_logits.argmax(dim=-1) == shift_labels) & mask).sum(), tokens)
-        metrics.fraction("entropy", (entropy_from_logits(shift_logits) * mask).sum(), tokens)
+        if (
+            _HAS_TRITON
+            and shift_logits.is_cuda
+            and shift_logits.ndim == 3
+            and shift_labels.ndim == 2
+            and shift_logits.stride(-1) == 1
+        ):
+            correct_sum, entropy_sum = _fused_masked_argmax_entropy(shift_logits, shift_labels)
+            metrics.fraction("mean_token_accuracy", correct_sum, tokens)
+            metrics.fraction("entropy", entropy_sum, tokens)
+        else:
+            metrics.fraction("mean_token_accuracy", ((shift_logits.argmax(dim=-1) == shift_labels) & mask).sum(), tokens)
+            metrics.fraction("entropy", (entropy_from_logits(shift_logits) * mask).sum(), tokens)
     elif labels is not None and getattr(outputs, "token_accuracy", None) is not None:
         targets = labels[:, 1:] if cp_shard is None else cp_local_targets(labels, *cp_shard)
         tokens = (targets != LABEL_IGNORE_INDEX).sum()
@@ -146,8 +258,88 @@ class DistributedSFTTrainer(DistributedTrainerMixin, SFTTrainer):
             # The CP loss is its own mean: HF's num_items_in_batch scaling would inflate it cp_size x.
             self.model_accepts_loss_kwargs = False
         self._configure_distributed_modes()
+        self._maybe_compile_decoder_layers()
 
         self._loss_metrics = {"train": WorldMetrics(), "eval": WorldMetrics()}
+
+    def _maybe_compile_decoder_layers(self) -> None:
+        """Per-block ``torch.compile(dynamic=True)`` on dense Qwen3 decoder layers only, keeping ``lm_head`` and Liger
+        CE outside the compiled region. Only runs for single-GPU non-checkpointed non-PEFT dense Qwen3 so checkpointed
+        LoRA runs keep upstream Liger kernels untouched."""
+        if self.args.torch_compile or int(getattr(self.args, "world_size", 1)) != 1:
+            return
+        if getattr(self.args, "gradient_checkpointing", False) or hasattr(self.model, "peft_config"):
+            return
+        if not torch.cuda.is_available():
+            return
+        base = base_transformers_model(self.model)
+        cfg = getattr(base, "config", None)
+        if getattr(cfg, "model_type", None) != "qwen3":
+            return
+        backbone = backbone_with_layers(base)
+        layers = decoder_layers(backbone) if backbone is not None else ()
+        if not layers:
+            return
+
+        # Replace LigerRMSNorm / LigerRope / LigerSwiGLU inside compiled decoder layers with shared class-level
+        # compile-friendly 1-kernel F.rms_norm, eager RoPE (fused with q_norm/k_norm by Inductor), and Halo fused GLU
+        # so all 36 layers share one compiled graph with zero per-instance MethodType guards.
+        from transformers.models.qwen3 import modeling_qwen3
+
+        def _eager_apply_rotary_pos_emb(q, k, cos, sin, position_ids=None, unsqueeze_dim=1):
+            cos = cos.unsqueeze(unsqueeze_dim)
+            sin = sin.unsqueeze(unsqueeze_dim)
+            q_half = q.shape[-1] // 2
+            k_half = k.shape[-1] // 2
+            q_embed = (q * cos) + (torch.cat((-q[..., q_half:], q[..., :q_half]), dim=-1) * sin)
+            k_embed = (k * cos) + (torch.cat((-k[..., k_half:], k[..., :k_half]), dim=-1) * sin)
+            return q_embed, k_embed
+
+        modeling_qwen3.apply_rotary_pos_emb = _eager_apply_rotary_pos_emb
+
+        def _native_rmsnorm_fwd(mod, hidden_states: torch.Tensor) -> torch.Tensor:
+            return torch.nn.functional.rms_norm(
+                hidden_states, (hidden_states.shape[-1],), mod.weight, mod.variance_epsilon
+            )
+
+        norm_classes: dict[type, type] = {}
+
+        def _swap_norm(norm) -> None:
+            if norm is None or not (hasattr(norm, "weight") and hasattr(norm, "variance_epsilon")):
+                return
+            orig_cls = type(norm)
+            patched_cls = norm_classes.get(orig_cls)
+            if patched_cls is None:
+                patched_cls = type(orig_cls.__name__, (orig_cls,), {"forward": _native_rmsnorm_fwd})
+                norm_classes[orig_cls] = patched_cls
+            norm.__class__ = patched_cls
+
+        glu_mul = resolve_fused_glu_mul(torch.nn.SiLU())
+        mlp_classes: dict[type, type] = {}
+
+        def _halo_glu_fwd(m, x: torch.Tensor) -> torch.Tensor:
+            return m.down_proj(glu_mul(m.gate_proj(x), m.up_proj(x)))
+
+        # Prevent per-layer recompilation on `self.layer_idx` (0..35) so all decoder layers share one compiled graph.
+        torch._dynamo.config.allow_unspec_int_on_nn_module = True
+        _swap_norm(getattr(backbone, "norm", None))
+        for layer in layers:
+            _swap_norm(getattr(layer, "input_layernorm", None))
+            _swap_norm(getattr(layer, "post_attention_layernorm", None))
+            attn = getattr(layer, "self_attn", None)
+            _swap_norm(getattr(attn, "q_norm", None))
+            _swap_norm(getattr(attn, "k_norm", None))
+            mlp = getattr(layer, "mlp", None)
+            if glu_mul is not None and mlp is not None and all(hasattr(mlp, a) for a in ("gate_proj", "up_proj", "down_proj")):
+                orig_cls = type(mlp)
+                patched_cls = mlp_classes.get(orig_cls)
+                if patched_cls is None:
+                    patched_cls = type(orig_cls.__name__, (orig_cls,), {"forward": _halo_glu_fwd})
+                    mlp_classes[orig_cls] = patched_cls
+                mlp.__class__ = patched_cls
+            layer.compile(dynamic=True)
+        if is_global_main_process():
+            logger.info(f"Per-block torch.compile(dynamic=True) applied to {len(layers)} {cfg.model_type} layers")
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         """Under CP, the wrapper's loss on this rank's chunk. Metrics are recorded for the once-per-log flush, where

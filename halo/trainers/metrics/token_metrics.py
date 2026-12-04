@@ -195,9 +195,35 @@ class TokenMetricsMixin:
             wait_sum / get_global_world_size() if self.args.include_num_input_tokens_seen == "all" else wait_sum
         )
         accum = getattr(self, "_local_attention_work_accum", None)
+        self._local_attention_work_accum = None
+        if accum is not None and accum.is_cuda:
+            # Double-buffered pinned host copy + CUDA event: read the previous step's completed copy with zero sync,
+            # while launching this step's non-blocking D2H copy in the background.
+            bufs = getattr(self, "_attn_work_pinned_bufs", None)
+            if bufs is None:
+                bufs = (
+                    (torch.empty(2, dtype=accum.dtype, pin_memory=True), torch.cuda.Event()),
+                    (torch.empty(2, dtype=accum.dtype, pin_memory=True), torch.cuda.Event()),
+                )
+                self._attn_work_pinned_bufs = bufs
+                self._attn_work_slot = 0
+                self._attn_work_has_prev = False
+            cur_slot = self._attn_work_slot
+            prev_slot = 1 - cur_slot
+            cur_buf, cur_ev = bufs[cur_slot]
+            cur_buf.copy_(accum.detach(), non_blocking=True)
+            cur_ev.record(torch.cuda.current_stream(accum.device))
+            has_prev = self._attn_work_has_prev
+            self._attn_work_slot = prev_slot
+            self._attn_work_has_prev = True
+            if not has_prev:
+                return 0.0, 0, data_wait
+            prev_buf, prev_ev = bufs[prev_slot]
+            prev_ev.synchronize()
+            flops, documents = prev_buf.tolist()
+            return flops, int(documents), data_wait
         if accum is None:
             return 0.0, 0, data_wait
-        self._local_attention_work_accum = None
         flops, documents = accum.tolist()
         return flops, int(documents), data_wait
 

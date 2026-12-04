@@ -7,19 +7,22 @@ import inspect
 import logging
 import os
 import shutil
+import sys
 import types
 import uuid
+from collections import defaultdict, deque
 from collections.abc import Callable
 from typing import Any
 
 import datasets
+import multiprocess
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict, load_from_disk
 from datasets import fingerprint as hf_fingerprint
 from multiprocess.reduction import ForkingPickler
-from trl.data_utils import _pack_bfd, _pack_wrapped
+from trl.data_utils import _pack_wrapped
 
 from halo.data.pipeline.map_cache_key import (
     map_cache_file_name,
@@ -61,9 +64,143 @@ def _pack_wrapped_with_document_lengths(examples: pa.Table, seq_length: int) -> 
     return packed.append_column("seq_lengths", lengths)
 
 
+def _pack_bfd_fast(
+    examples: pa.Table,
+    seq_length: int,
+    on_seq_length_overflow: str = "truncate",
+) -> pa.Table:
+    """Bit-exact fast implementation of TRL's ``_pack_bfd``: avoids redundant full-table copies when no rows are empty
+    or over ``seq_length``, uses NumPy stable argsort instead of Arrow StructArray sort, and inlines the segment tree."""
+    if any(col.num_chunks > 1 for col in examples.columns):
+        examples = examples.combine_chunks()
+    columns = [col.chunks[0] for col in examples.columns]
+    if not columns:
+        raise ValueError("Cannot pack a table with no columns.")
+
+    lengths_pa = pc.list_value_length(columns[0])
+    lengths_np = lengths_pa.to_numpy(zero_copy_only=False)
+
+    # Filter empty sequences only when at least one exists (avoids a full-table copy on clean corpora).
+    if len(lengths_np) and int(lengths_np.min()) == 0:
+        non_empty_mask = pc.greater(lengths_pa, 0)
+        columns = [pc.filter(col, non_empty_mask) for col in columns]
+        lengths_pa = pc.filter(lengths_pa, non_empty_mask)
+        lengths_np = lengths_pa.to_numpy(zero_copy_only=False)
+
+    if len(lengths_np) == 0:
+        empty_seq_lengths = pa.ListArray.from_arrays(
+            pa.array([0], type=pa.int32()), pa.array([], type=lengths_pa.type)
+        )
+        return pa.Table.from_arrays(columns + [empty_seq_lengths], names=examples.column_names + ["seq_lengths"])
+
+    if on_seq_length_overflow == "truncate":
+        if int(lengths_np.max()) > seq_length:
+            columns = [pc.list_slice(col, 0, seq_length) for col in columns]
+            lengths_np = np.minimum(lengths_np, seq_length)
+            lengths_pa = pa.array(lengths_np, type=lengths_pa.type)
+    elif on_seq_length_overflow == "split":
+        if int(lengths_np.max()) > seq_length:
+            num_fragments = ((lengths_np + seq_length - 1) // seq_length).astype(np.int64)
+            offset_dtype = columns[0].offsets.type.to_pandas_dtype()
+            offsets = np.arange(int(num_fragments.sum()) + 1, dtype=offset_dtype) * seq_length
+            diff = np.zeros_like(offsets)
+            diff[np.cumsum(num_fragments)] = (-lengths_np) % seq_length
+            offsets -= np.cumsum(diff)
+            columns = [
+                type(col).from_arrays(offsets.astype(col.offsets.type.to_pandas_dtype()), col.flatten())
+                for col in columns
+            ]
+            lengths_pa = pc.list_value_length(columns[0])
+            lengths_np = lengths_pa.to_numpy(zero_copy_only=False)
+    else:
+        raise ValueError(f"Invalid `on_seq_length_overflow`: {on_seq_length_overflow}. Use 'truncate' or 'split'.")
+
+    # Stable descending sort by length (matches TRL's Arrow StructArray descending sort on field 0).
+    order = np.argsort(-lengths_np, kind="stable")
+    sorted_lengths = lengths_np[order].tolist()
+    sorted_indices = order.tolist()
+
+    # Inlined best-fit-decreasing segment tree (identical semantics to TRL's _SegmentTree).
+    tree_size = 1 << (seq_length.bit_length())
+    tree = [0] * (2 * tree_size)
+    # Add seq_length as always-available capacity.
+    pos = seq_length + tree_size
+    tree[pos] = seq_length
+    while pos > 1:
+        pos >>= 1
+        left, right = tree[2 * pos], tree[2 * pos + 1]
+        tree[pos] = left if left >= right else right
+
+    space_to_bin: dict[int, deque[list[int]]] = defaultdict(deque)
+    bins: list[list[int]] = []
+    bin_lengths: list[int] = []
+
+    for length, idx in zip(sorted_lengths, sorted_indices, strict=True):
+        # Search for smallest available space >= length (tree stores max in subtree; go left if left >= length).
+        node = 1
+        while node < tree_size:
+            left_node = node << 1
+            node = left_node if tree[left_node] >= length else left_node + 1
+        space = node - tree_size
+
+        if space < seq_length:
+            q = space_to_bin[space]
+            bin_idx = q.popleft()
+            if not q:
+                # Remove space from segment tree.
+                p = space + tree_size
+                tree[p] = 0
+                while p > 1:
+                    p >>= 1
+                    l_val, r_val = tree[2 * p], tree[2 * p + 1]
+                    new_val = l_val if l_val >= r_val else r_val
+                    if tree[p] == new_val:
+                        break
+                    tree[p] = new_val
+            bins[bin_idx].append(idx)
+            bin_lengths[bin_idx] += length
+        else:
+            bin_idx = len(bins)
+            bins.append([idx])
+            bin_lengths.append(length)
+
+        rem = space - length
+        space_to_bin[rem].append(bin_idx)
+        if rem > 0:
+            p = rem + tree_size
+            if tree[p] != rem:
+                tree[p] = rem
+                while p > 1:
+                    p >>= 1
+                    l_val, r_val = tree[2 * p], tree[2 * p + 1]
+                    new_val = l_val if l_val >= r_val else r_val
+                    if tree[p] == new_val:
+                        break
+                    tree[p] = new_val
+
+    take_indices = pa.array([i for b in bins for i in b], type=pa.int32())
+    packed_offsets = np.empty(len(bin_lengths) + 1, dtype=np.int64)
+    packed_offsets[0] = 0
+    np.cumsum(bin_lengths, out=packed_offsets[1:])
+
+    out_columns = []
+    for col in columns:
+        taken = pc.take(col, take_indices)
+        dtype = taken.offsets.type.to_pandas_dtype()
+        out_columns.append(type(taken).from_arrays(packed_offsets.astype(dtype), taken.values))
+
+    seq_len_offsets = np.empty(len(bins) + 1, dtype=np.int32)
+    seq_len_offsets[0] = 0
+    np.cumsum([len(b) for b in bins], out=seq_len_offsets[1:])
+    taken_lengths = pc.take(lengths_pa, take_indices)
+    out_seq_lengths = pa.ListArray.from_arrays(seq_len_offsets, taken_lengths)
+
+    return pa.Table.from_arrays(out_columns + [out_seq_lengths], names=examples.column_names + ["seq_lengths"])
+
+
 _TRL_PACKERS = {
-    "bfd": functools.partial(_pack_bfd, on_seq_length_overflow="truncate"),
-    "bfd_split": functools.partial(_pack_bfd, on_seq_length_overflow="split"),
+    "bfd": functools.partial(_pack_bfd_fast, on_seq_length_overflow="truncate"),
+    "bfd_split": functools.partial(_pack_bfd_fast, on_seq_length_overflow="split"),
     "wrapped": _pack_wrapped_with_document_lengths,
 }
 
@@ -131,25 +268,69 @@ def reject_self_capturing_fn(func: Callable, num_proc: int | None, operation: st
         )
 
 
+_WORKER_THREAD_ENV = {
+    "TOKENIZERS_PARALLELISM": "false",
+    "RAYON_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+}
+
+# Process-local registry for zero-copy fork inheritance of heavy callables (e.g. tokenizers) across map workers.
+_FORK_CALLABLE_REGISTRY: dict[str, Callable] = {}
+
+
+def _uses_fork_pool() -> bool:
+    """Whether ``multiprocess`` spawns map workers via ``fork`` (so children inherit module globals COW)."""
+    method = multiprocess.get_start_method(allow_none=True)
+    if method is not None:
+        return method == "fork"
+    return os.name == "posix" and sys.platform != "darwin"
+
+
+@contextlib.contextmanager
+def _pin_worker_threads(enabled: bool):
+    """Pin Rust/Rayon/OMP thread pools to 1 thread per worker during multi-worker operations so N pinned workers do
+    not spawn N*N competing threads; restores prior environment values on exit."""
+    if not enabled:
+        yield
+        return
+    saved = {key: os.environ.get(key) for key in _WORKER_THREAD_ENV}
+    os.environ.update(_WORKER_THREAD_ENV)
+    try:
+        yield
+    finally:
+        for key, prev in saved.items():
+            if prev is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = prev
+
+
 def _load_map_callable(payload: bytes, cache_key: str) -> Callable:
-    """The bare callable a :class:`_PickledOnceCallable` pickled; ``cache_key`` only enters the fingerprint."""
+    """The bare callable a :class:`_PickledOnceCallable` registered or pickled; ``cache_key`` also enters the
+    fingerprint."""
+    cached = _FORK_CALLABLE_REGISTRY.get(cache_key)
+    if cached is not None:
+        return cached
     return ForkingPickler.loads(payload)
 
 
 class _PickledOnceCallable:
-    """A multi-worker map callable that pickles itself once: ``datasets`` pickles the callable into each task serially,
-    about a second each for a captured tokenizer. ``cache_key`` rides along so the fingerprint ``datasets`` takes of
-    the bytes, which hold no helper's source, changes with the cache name."""
+    """A multi-worker map callable that inherits zero-copy across ``fork`` workers (avoiding ~1s of tokenizer JSON
+    deserialization per worker) and falls back to pickling once under ``spawn``. ``cache_key`` rides along so the
+    fingerprint ``datasets`` takes of the reduced tuple changes with the cache name."""
 
     def __init__(self, fn: Callable, fn_kwargs: dict | None, cache_key: str):
         self._fn = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
         self._cache_key = cache_key
         self._payload: bytes | None = None
+        _FORK_CALLABLE_REGISTRY[cache_key] = self._fn
 
     def __call__(self, *args, **kwargs):
         return self._fn(*args, **kwargs)
 
     def __reduce__(self):
+        if _uses_fork_pool():
+            return _load_map_callable, (b"", self._cache_key)
         if self._payload is None:
             # The pickler the pool's task queue uses, so a worker rebuilds what a per-task pickle would carry.
             self._payload = bytes(ForkingPickler.dumps(self._fn))
@@ -319,7 +500,11 @@ def coordinated_dataset_operation(
     else:
         operation_kwargs["cache_file_name"] = os.path.join(cache_dir, cache_file_name)
 
-    result = run_load_rank_first(functools.partial(operation_fn, **operation_kwargs), operation_name)
+    try:
+        with _pin_worker_threads(_maps_in_workers(effective_num_proc)):
+            result = run_load_rank_first(functools.partial(operation_fn, **operation_kwargs), operation_name)
+    finally:
+        _FORK_CALLABLE_REGISTRY.pop(cache_file_name, None)
 
     # HF's _fingerprint/cache_files diverge between writer and loader ranks, so stamp a rank-stable key.
     if isinstance(dataset, DatasetDict):
@@ -426,8 +611,13 @@ def coordinated_map_and_filter(
 def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strategy: str) -> pa.Table:
     """Packed rows of each ``_PACK_BATCH_ROWS``-row batch from a ``batch_start``, packed alone as in TRL's map."""
     packer = _TRL_PACKERS[strategy]
+    table = rows.data
+    total_rows = len(table)
     starts = batch_starts.column("batch_start").to_pylist()
-    return pa.concat_tables([packer(rows[start : start + _PACK_BATCH_ROWS], seq_length) for start in starts])
+    tables = [
+        packer(table.slice(start, min(_PACK_BATCH_ROWS, total_rows - start)).table, seq_length) for start in starts
+    ]
+    return tables[0] if len(tables) == 1 else pa.concat_tables(tables)
 
 
 def coordinated_pack(
@@ -460,7 +650,12 @@ def coordinated_pack(
         if not len(dataset):  # inside the work, so a rank's empty shard raises on every rank
             raise ValueError(f"Cannot pack the {split} split: it has no rows.")
         return batch_starts.with_format("arrow").map(
-            pack, batched=True, batch_size=1, remove_columns=["batch_start"], desc=operation_name, **operation_kwargs
+            pack,
+            batched=True,
+            batch_size=1,
+            remove_columns=["batch_start"],
+            desc=operation_name,
+            **operation_kwargs,
         )
 
     packed = coordinated_dataset_operation(

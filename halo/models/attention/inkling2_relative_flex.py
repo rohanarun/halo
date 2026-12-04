@@ -202,36 +202,65 @@ def inkling2_relative_flex_attention(
             1, 2
         )
     else:
-        # The compiled graph guards on strides, and the layers hand over transposed views and copies alike.
-        query, key, value = query.contiguous(), key.contiguous(), value.contiguous()
+        # The compiled graph guards on strides; skip copy when already contiguous.
+        if not query.is_contiguous():
+            query = query.contiguous()
+        if not key.is_contiguous():
+            key = key.contiguous()
+        if not value.is_contiguous():
+            value = value.contiguous()
     records_grad = torch.is_grad_enabled() and any(t.requires_grad for t in (query, key, value, position_bias))
     if records_grad:
         # A frozen input joins as a detached leaf, so the graph never depends on which projections train.
         query, key, value, position_bias = (
             t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value, position_bias)
         )
-    outputs, normalizers = [], []
+    enable_gqa = key.shape[1] != query.shape[1]
+    kernel_options = None if query.dtype == torch.float32 else _KERNEL_OPTIONS
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
-        for row, block_mask in enumerate(block_masks):
+        if len(block_masks) == 1:
             out, aux = _compiled_flex(
-                query[row : row + 1],
-                key[row : row + 1],
-                value[row : row + 1],
-                score_mod=_relative_score_mod(position_bias[row : row + 1]),
-                block_mask=block_mask,
+                query,
+                key,
+                value,
+                score_mod=_relative_score_mod(position_bias),
+                block_mask=block_masks[0],
                 scale=scaling,
-                enable_gqa=key.shape[1] != query.shape[1],
+                enable_gqa=enable_gqa,
                 return_aux=AuxRequest(lse=True),
-                kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
+                kernel_options=kernel_options,
             )
-            outputs.append(out)
-            normalizers.append(aux.lse)
-    out = torch.cat(outputs)[:, :, :length]
-    lse = torch.cat(normalizers)[:, :, :length]
+            lse = aux.lse
+            if padding:
+                out = out[:, :, :length]
+                lse = lse[:, :, :length]
+        else:
+            outputs, normalizers = [], []
+            for row, block_mask in enumerate(block_masks):
+                out_r, aux = _compiled_flex(
+                    query[row : row + 1],
+                    key[row : row + 1],
+                    value[row : row + 1],
+                    score_mod=_relative_score_mod(position_bias[row : row + 1]),
+                    block_mask=block_mask,
+                    scale=scaling,
+                    enable_gqa=enable_gqa,
+                    return_aux=AuxRequest(lse=True),
+                    kernel_options=kernel_options,
+                )
+                outputs.append(out_r)
+                normalizers.append(aux.lse)
+            out = torch.cat(outputs)[:, :, :length]
+            lse = torch.cat(normalizers)[:, :, :length]
+    return _compiled_sink_epilogue(out, lse, sinks), None
+
+
+@torch.compile(dynamic=True)
+def _compiled_sink_epilogue(out: torch.Tensor, lse: torch.Tensor, sinks: torch.Tensor) -> torch.Tensor:
     # A query with no key in reach has lse -inf, so a zero share: it attends to the sink alone, as on the eager path.
     sink_share = torch.sigmoid(lse - sinks.squeeze(-1).float())
-    out = (out.float() * sink_share.unsqueeze(-1)).to(query.dtype)
-    return out.transpose(1, 2).contiguous(), None
+    scaled = (out.float() * sink_share.unsqueeze(-1)).to(out.dtype)
+    return scaled.transpose(1, 2).contiguous()
 
 
 def register_inkling2_relative_flex() -> str:

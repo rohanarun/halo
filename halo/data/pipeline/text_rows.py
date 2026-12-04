@@ -4,6 +4,9 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 from transformers import PreTrainedTokenizer
 
 from halo.data.chat_render import (
@@ -181,6 +184,43 @@ def build_text_row_processor(
 
     return process_row
 
+def _extract_valid_texts(batch: pa.Table | dict[str, list[Any]], text_field: str) -> tuple[list[str], bool]:
+    """Extract non-empty strings from an Arrow table or Python batch dict; returns ``(valid_texts, is_arrow)``."""
+    if isinstance(batch, pa.Table):
+        if text_field not in batch.column_names:
+            return [], True
+        col = batch.column(text_field)
+        if col.null_count == 0 and (pa.types.is_string(col.type) or pa.types.is_large_string(col.type)):
+            if len(col) == 0:
+                return [], True
+            if pc.all(pc.greater(pc.utf8_length(col), 0)).as_py():
+                return col.to_pylist(), True
+            return [t for t in col.to_pylist() if t], True
+        return [t for t in col.to_pylist() if isinstance(t, str) and t], True
+    texts = batch.get(text_field, ())
+    return [t for t in texts if isinstance(t, str) and t], False
+
+
+def _ids_to_output(
+    all_ids: list[list[int]],
+    *,
+    is_arrow: bool,
+    include_attention_mask: bool,
+    id_type: pa.DataType,
+) -> pa.Table | dict[str, list[Any]]:
+    if is_arrow:
+        list_type = pa.list_(id_type)
+        ids_arr = pa.array(all_ids, type=list_type)
+        if include_attention_mask:
+            mask_values = pa.array(np.ones(len(ids_arr.values), dtype=np.int32), type=pa.int32())
+            mask_arr = pa.ListArray.from_arrays(ids_arr.offsets, mask_values)
+            return pa.Table.from_arrays([ids_arr, mask_arr], names=["input_ids", "attention_mask"])
+        return pa.Table.from_arrays([ids_arr], names=["input_ids"])
+    if include_attention_mask:
+        return {"input_ids": all_ids, "attention_mask": [[1] * len(ids) for ids in all_ids]}
+    return {"input_ids": all_ids}
+
+
 def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
@@ -188,30 +228,57 @@ def build_text_batch_processor(
     append_eos: bool = True,
     truncate: bool = True,
     include_attention_mask: bool = True,
-) -> Callable[[dict[str, list[Any]]], dict[str, list[Any]]]:
-    """Batched raw-text tokenizer: uses Rust encode_batch_fast when available, drops empty/non-str rows
-    inline (skipping a second full-dataset filter pass), and omits attention_mask when packing."""
+) -> Callable[[Any], Any]:
+    """Batched raw-text tokenizer: uses Rust ``encode_batch_fast`` when available (capturing only the Rust backend,
+    not the full Python tokenizer wrapper), drops empty/non-str rows inline (skipping a second full-dataset filter
+    pass), omits ``attention_mask`` when packing, and emits Arrow ``int32`` tables directly when fed Arrow batches."""
     eos_id = tokenizer.eos_token_id
     add_eos = append_eos and eos_id is not None
     cap = (max_length - 1 if add_eos else max_length) if truncate else None
     backend = getattr(tokenizer, "backend_tokenizer", None)
     use_fast_backend = backend is not None and hasattr(backend, "encode_batch_fast")
+    vocab_size = getattr(tokenizer, "vocab_size", None) or len(tokenizer)
+    max_id = max(vocab_size, (eos_id or 0) + 1)
+    id_type = pa.int32() if max_id < (1 << 31) else pa.int64()
 
-    def process_batch(batch: dict[str, list[Any]]) -> dict[str, list[Any]]:
-        texts = batch.get(text_field, ())
-        valid_texts = [t for t in texts if isinstance(t, str) and t]
-        if not valid_texts:
-            return {"input_ids": [], "attention_mask": []} if include_attention_mask else {"input_ids": []}
-        if use_fast_backend:
+    if use_fast_backend:
+
+        def process_fast_batch(batch: pa.Table | dict[str, list[Any]]) -> pa.Table | dict[str, list[Any]]:
+            valid_texts, is_arrow = _extract_valid_texts(batch, text_field)
+            if not valid_texts:
+                return _ids_to_output([], is_arrow=is_arrow, include_attention_mask=include_attention_mask, id_type=id_type)
             encodings = backend.encode_batch_fast(valid_texts, add_special_tokens=False)
             all_ids = [enc.ids for enc in encodings]
-        else:
-            all_ids = tokenizer(
-                valid_texts,
-                add_special_tokens=False,
-                truncation=False,
-                return_attention_mask=False,
-            )["input_ids"]
+            if cap is not None:
+                if add_eos:
+                    for i, ids in enumerate(all_ids):
+                        if len(ids) > cap:
+                            ids = ids[:cap]
+                        ids.append(eos_id)
+                        all_ids[i] = ids
+                else:
+                    for i, ids in enumerate(all_ids):
+                        if len(ids) > cap:
+                            all_ids[i] = ids[:cap]
+            elif add_eos:
+                for ids in all_ids:
+                    ids.append(eos_id)
+            return _ids_to_output(
+                all_ids, is_arrow=is_arrow, include_attention_mask=include_attention_mask, id_type=id_type
+            )
+
+        return process_fast_batch
+
+    def process_slow_batch(batch: pa.Table | dict[str, list[Any]]) -> pa.Table | dict[str, list[Any]]:
+        valid_texts, is_arrow = _extract_valid_texts(batch, text_field)
+        if not valid_texts:
+            return _ids_to_output([], is_arrow=is_arrow, include_attention_mask=include_attention_mask, id_type=id_type)
+        all_ids = tokenizer(
+            valid_texts,
+            add_special_tokens=False,
+            truncation=False,
+            return_attention_mask=False,
+        )["input_ids"]
         if cap is not None or add_eos:
             for i, ids in enumerate(all_ids):
                 if cap is not None and len(ids) > cap:
@@ -219,8 +286,6 @@ def build_text_batch_processor(
                 if add_eos:
                     ids.append(eos_id)
                 all_ids[i] = ids
-        if include_attention_mask:
-            return {"input_ids": all_ids, "attention_mask": [[1] * len(ids) for ids in all_ids]}
-        return {"input_ids": all_ids}
+        return _ids_to_output(all_ids, is_arrow=is_arrow, include_attention_mask=include_attention_mask, id_type=id_type)
 
-    return process_batch
+    return process_slow_batch

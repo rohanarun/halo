@@ -27,13 +27,23 @@ def _stepped_optimizer(optimizer):
     return getattr(optimizer, "optimizer", optimizer)
 
 
+def _supports_fused_found_inf(optimizer) -> bool:
+    """True when ``optimizer`` is PyTorch's fused CUDA Adam/AdamW, which natively skips the step on device when
+    ``optimizer.found_inf`` is a 1-element float32 CUDA tensor (1.0 = skip, 0.0 = apply)."""
+    if not isinstance(optimizer, (torch.optim.AdamW, torch.optim.Adam)):
+        return False
+    groups = getattr(optimizer, "param_groups", None)
+    return bool(groups) and all(group.get("fused", False) for group in groups)
+
+
 class NonFiniteStepGuardMixin:
     _max_consecutive_nonfinite_steps = DEFAULT_MAX_CONSECUTIVE_NONFINITE_STEPS
     # The verdict on the step about to be taken: a host skip, or (step, device flag) for a toolkit optimizer.
     _skip_next_optimizer_step = False
     _device_skip: tuple[int, torch.Tensor] | None = None
-    # (step, optimizer) of the step an optimizer took under a device flag the host has not read yet.
-    _unread_verdict: tuple[int, DeviceStepSkipMixin] | None = None
+    # (step, optimizer | None) of the step an optimizer took under a device flag the host has not read yet.
+    # optimizer is None when fused Adam/AdamW handled the device skip via ``found_inf`` (no host rollback needed).
+    _unread_verdict: tuple[int, DeviceStepSkipMixin | None] | None = None
     # That step's norm in host memory (pinned on CUDA), and the event its copy completes at.
     _verdict_norm: torch.Tensor | None = None
     _verdict_copied: torch.cuda.Event | None = None
@@ -64,7 +74,14 @@ class NonFiniteStepGuardMixin:
             stock_step = current.__func__
 
             def step(opt, *args, **kwargs):
-                return None if skips(opt) else stock_step(opt, *args, **kwargs)
+                if skips(opt):
+                    return None
+                try:
+                    return stock_step(opt, *args, **kwargs)
+                finally:
+                    if getattr(opt, "_halo_armed_found_inf", False):
+                        opt.found_inf = None
+                        opt._halo_armed_found_inf = False
 
             optimizer.step = types.MethodType(step, optimizer)
         else:
@@ -74,7 +91,12 @@ class NonFiniteStepGuardMixin:
             def step(*args, **kwargs):
                 opt = optimizer_ref()
                 if not skips(opt):
-                    return current(*args, **kwargs)
+                    try:
+                        return current(*args, **kwargs)
+                    finally:
+                        if opt is not None and getattr(opt, "_halo_armed_found_inf", False):
+                            opt.found_inf = None
+                            opt._halo_armed_found_inf = False
                 # The scheduler's wrapper, bypassed here, marks the step taken; unmarked, its next step warns.
                 opt._opt_called = True
                 return None
@@ -90,9 +112,15 @@ class NonFiniteStepGuardMixin:
             return False
         if self._device_skip is not None:
             (step, flag), self._device_skip = self._device_skip, None
-            optimizer.skip_next_step_if(flag)
+            if isinstance(optimizer, DeviceStepSkipMixin):
+                optimizer.skip_next_step_if(flag)
+                self._unread_verdict = (step, optimizer)
+            else:
+                # Fused CUDA Adam/AdamW natively skips parameter, moment and step updates when found_inf == 1.0.
+                optimizer.found_inf = flag.to(dtype=torch.float32).reshape(1)
+                optimizer._halo_armed_found_inf = True
+                self._unread_verdict = (step, None)
             torch.where(flag, self._tr_loss_before_step, self._tr_loss, out=self._tr_loss)
-            self._unread_verdict = (step, optimizer)
             return False
         if not self._skip_next_optimizer_step:
             return False
@@ -109,7 +137,11 @@ class NonFiniteStepGuardMixin:
         if isinstance(self.optimizer, AcceleratedOptimizer) and self.optimizer.scaler is not None:
             return grad_norm
         step = self.state.global_step + 1
-        if isinstance(grad_norm, torch.Tensor) and isinstance(_stepped_optimizer(self.optimizer), DeviceStepSkipMixin):
+        stepped = _stepped_optimizer(self.optimizer)
+        if isinstance(grad_norm, torch.Tensor) and (
+            isinstance(stepped, DeviceStepSkipMixin)
+            or (_supports_fused_found_inf(stepped) and self._tr_loss.is_cuda)
+        ):
             self._device_skip = (step, self._copy_norm_to_host(grad_norm))
         else:
             norm = float(materialize_dtensor(grad_norm)) if isinstance(grad_norm, torch.Tensor) else float(grad_norm)
@@ -139,7 +171,8 @@ class NonFiniteStepGuardMixin:
         if self._verdict_copied is not None:
             self._verdict_copied.synchronize()
         norm = float(self._verdict_norm)
-        optimizer.settle_step(skipped=not math.isfinite(norm))
+        if optimizer is not None:
+            optimizer.settle_step(skipped=not math.isfinite(norm))
         self._record_verdict(step, norm)
 
     def _record_verdict(self, step: int, norm: float) -> bool:
