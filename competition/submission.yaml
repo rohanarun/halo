@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Inkling-2-Mini"
 
-description: "Post-trains thinkingmachines/Inkling-2-Mini with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON), lifting deterministic 13-task macro reward from 0.1055 to 0.5339 (+0.4285, 5.06x) and macro format validity from 0.0% to 70.5% across 78 held-out examples (6 per task), with gains on all 13 tasks."
+description: "Post-trains thinkingmachines/Inkling-2-Mini with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.1055 to 0.5563 (+0.4509, 5.28x) and macro format validity from 0.0% to 71.8% across 78 held-out examples (6 per task), with gains on all 13 tasks."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -46,26 +46,26 @@ result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
   unit: "reward"
   baseline: 0.1055
-  value: 0.5339
+  value: 0.5563
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), thinkingmachines/Inkling-2-Mini vs rohanarun/Super-Vision-Inkling2-Mini (Halo VLM LoRA SFT r=32, alpha=64 on language_model self_attn projections, EP1, experts frozen, 2 epochs, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=512"
+  conditions: "1x H200 (141 GB), thinkingmachines/Inkling-2-Mini vs rohanarun/Super-Vision-Inkling2-Mini (Round-2 Halo VLM LoRA SFT on targeted hard-task upsampled curriculum, combined exact r=64 PEFT LoRA on language_model self_attn projections, EP1, experts frozen) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=512"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.1055, value: 0.5339}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0, value: 0.7051}
+    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.1055, value: 0.5563}
+    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0, value: 0.7179}
     - {label: "open_vocab_seg (n=6)", baseline: 0.0, value: 0.2082}
-    - {label: "referring_seg (n=6)", baseline: 0.0, value: 0.2313}
-    - {label: "pointing_count (n=6)", baseline: 0.15, value: 0.6712}
-    - {label: "pose_keypoints (n=6)", baseline: 0.0, value: 0.4893}
-    - {label: "gui_grounding (n=6)", baseline: 0.7542, value: 0.9885}
-    - {label: "depth_3d (n=6)", baseline: 0.0, value: 0.0886}
-    - {label: "doc_ocr_diagram (n=6)", baseline: 0.0, value: 0.9819}
-    - {label: "video_tracking (n=6)", baseline: 0.0, value: 0.2132}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.0, value: 0.7285}
-    - {label: "meaningful_absence (n=6)", baseline: 0.15, value: 0.7612}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.15, value: 0.5343}
-    - {label: "gaze_intent (n=6)", baseline: 0.0, value: 0.5449}
-    - {label: "causal_hazard (n=6)", baseline: 0.1667, value: 0.5}
+    - {label: "referring_seg (n=6)", baseline: 0.0, value: 0.1792}
+    - {label: "pointing_count (n=6)", baseline: 0.15, value: 0.5892}
+    - {label: "pose_keypoints (n=6)", baseline: 0.0, value: 0.5225}
+    - {label: "gui_grounding (n=6)", baseline: 0.7542, value: 0.9877}
+    - {label: "depth_3d (n=6)", baseline: 0.0, value: 0.1053}
+    - {label: "doc_ocr_diagram (n=6)", baseline: 0.0, value: 0.9859}
+    - {label: "video_tracking (n=6)", baseline: 0.0, value: 0.2125}
+    - {label: "counterfactual_physics (n=6)", baseline: 0.0, value: 0.7413}
+    - {label: "meaningful_absence (n=6)", baseline: 0.15, value: 0.7903}
+    - {label: "sql_over_pixels (n=6)", baseline: 0.15, value: 0.6114}
+    - {label: "gaze_intent (n=6)", baseline: 0.0, value: 0.6717}
+    - {label: "causal_hazard (n=6)", baseline: 0.1667, value: 0.6271}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -111,8 +111,9 @@ builds_on:
   - "OpenImages V7"
 writeup: ""
 artifacts:
+  - "data/smoke_inspect/eval_sv13_inkling2_r2.json"
   - "data/smoke_inspect/eval_sv13_inkling2.json"
 agents: []
-notes: "Unified 13-task Super-Vision Halo VLM SFT on thinkingmachines/Inkling-2-Mini lifts macro verifiable reward from 0.1055 to 0.5339 (+0.4285, 5.06x) and macro format validity from 0.0% to 70.5% on 78 held-out examples (6/task), improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+notes: "Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on thinkingmachines/Inkling-2-Mini lifts macro verifiable reward from 0.1055 to 0.5563 (+0.4509, 5.28x; up from 0.5339 in Round 1) and macro format validity from 0.0% to 71.8% on 78 held-out examples (6/task), improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, max_new_tokens=512) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. The 512-token generation budget can truncate long polygon or 3D box arrays (depth_3d, video_tracking, open_vocab_seg); longer generation budgets and verifiable-reward RL are expected to yield further gains."
 extra: {model: "thinkingmachines/Inkling-2-Mini"}

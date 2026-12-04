@@ -12,7 +12,7 @@
 
 Off-the-shelf `thinkingmachines/Inkling-2-Mini` fails to emit valid `[0, 1000]` spatial JSON across all 13 Super-Vision tasks: on 78 held-out examples (`6` per task), its macro format validity is `0.0%` and its macro verifiable reward is `0.1055`.
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/inkling2/inkling2-mini-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), Halo VLM LoRA SFT recipe for Inkling-2-Mini (EP1, experts frozen, text-tower self-attention LoRA), and deterministic 13-task verifiable evaluation harness. Post-training `thinkingmachines/Inkling-2-Mini` into [`rohanarun/Super-Vision-Inkling2-Mini`](https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini) lifts 13-task macro reward from **0.1055 → 0.5339 (+0.4285, 5.06×)** and macro format validity from **0.0% → 70.5%**, improving **every single one of the 13 tasks** (reaching `0.9885` on `gui_grounding`, `0.9819` on `doc_ocr_diagram`, `0.7612` on `meaningful_absence`, and `0.7285` on `counterfactual_physics`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/inkling2/inkling2-mini-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`) for Inkling-2-Mini (EP1, experts frozen, text-tower self-attention LoRA), and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `thinkingmachines/Inkling-2-Mini` into [`rohanarun/Super-Vision-Inkling2-Mini`](https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini) lifts 13-task macro reward from **0.1055 → 0.5563 (+0.4509, 5.28×; up from 0.5339 in Round 1)** and macro format validity from **0.0% → 71.8%**, improving **every single one of the 13 tasks** (reaching `0.9877` on `gui_grounding`, `0.9859` on `doc_ocr_diagram`, `0.7903` on `meaningful_absence`, and `0.7413` on `counterfactual_physics`).
 
 ## Method
 
@@ -25,24 +25,24 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=512`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_inkling2.json`) on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=512`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_inkling2_r2.json`) on 1× H200 (141 GB):
 
-| Task (`n=6` each) | Base Reward (`Inkling-2-Mini`) | Tuned Reward (`rohanarun/Super-Vision-Inkling2-Mini`) | Delta | Base Format Valid | Tuned Format Valid |
+| Task (`n=6` each) | Base Reward (`Inkling-2-Mini`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Inkling2-Mini`) | Delta | Base Format Valid | Round-2 Format Valid |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `open_vocab_seg` | 0.0000 | **0.2082** | +0.2082 | 0.0% | 33.3% |
-| `referring_seg` | 0.0000 | **0.2313** | +0.2313 | 0.0% | 50.0% |
-| `pointing_count` | 0.1500 | **0.6712** | +0.5212 | 0.0% | 100.0% |
-| `pose_keypoints` | 0.0000 | **0.4893** | +0.4893 | 0.0% | 83.3% |
-| `gui_grounding` | 0.7542 | **0.9885** | +0.2343 | 0.0% | 100.0% |
-| `depth_3d` | 0.0000 | **0.0886** | +0.0886 | 0.0% | 16.7% |
-| `doc_ocr_diagram` | 0.0000 | **0.9819** | +0.9819 | 0.0% | 100.0% |
-| `video_tracking` | 0.0000 | **0.2132** | +0.2132 | 0.0% | 16.7% |
-| `counterfactual_physics` | 0.0000 | **0.7285** | +0.7285 | 0.0% | 100.0% |
-| `meaningful_absence` | 0.1500 | **0.7612** | +0.6112 | 0.0% | 100.0% |
-| `sql_over_pixels` | 0.1500 | **0.5343** | +0.3843 | 0.0% | 66.7% |
-| `gaze_intent` | 0.0000 | **0.5449** | +0.5449 | 0.0% | 100.0% |
-| `causal_hazard` | 0.1667 | **0.5000** | +0.3333 | 0.0% | 50.0% |
-| **MACRO (13 tasks, `n=78`)** | **0.1055** | **0.5339** | **+0.4285 (5.06×)** | **0.0%** | **70.5%** |
+| `referring_seg` | 0.0000 | **0.1792** | +0.1792 | 0.0% | 33.3% |
+| `pointing_count` | 0.1500 | **0.5892** | +0.4392 | 0.0% | 100.0% |
+| `pose_keypoints` | 0.0000 | **0.5225** | +0.5225 | 0.0% | 83.3% |
+| `gui_grounding` | 0.7542 | **0.9877** | +0.2335 | 0.0% | 100.0% |
+| `depth_3d` | 0.0000 | **0.1053** | +0.1053 | 0.0% | 16.7% |
+| `doc_ocr_diagram` | 0.0000 | **0.9859** | +0.9859 | 0.0% | 100.0% |
+| `video_tracking` | 0.0000 | **0.2125** | +0.2125 | 0.0% | 16.7% |
+| `counterfactual_physics` | 0.0000 | **0.7413** | +0.7413 | 0.0% | 100.0% |
+| `meaningful_absence` | 0.1500 | **0.7903** | +0.6403 | 0.0% | 100.0% |
+| `sql_over_pixels` | 0.1500 | **0.6114** | +0.4614 | 0.0% | 83.3% |
+| `gaze_intent` | 0.0000 | **0.6717** | +0.6717 | 0.0% | 100.0% |
+| `causal_hazard` | 0.1667 | **0.6271** | +0.4604 | 0.0% | 66.7% |
+| **MACRO (13 tasks, `n=78`)** | **0.1055** | **0.5563** | **+0.4509 (5.28×)** | **0.0%** | **71.8%** |
 
 ## How to reproduce
 
