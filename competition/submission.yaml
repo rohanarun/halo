@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Ministral-3-8B"
 
-description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.2777 to 0.6367 (+0.3590, 2.29x) and macro format validity from 5.1% to 92.3% across 78 held-out examples (6 per task), improving 11 of 13 tasks."
+description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.2713 to 0.6208 (+34.95 pp, 2.29x; 95% bootstrap CI [58.3%, 66.3%]) and strict JSON format validity from 4.6% to 91.0% across all 146 held-out examples (13 tasks), with gains on all 13 tasks."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -33,39 +33,40 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_ministral3.json"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
   config: "examples/sft/ministral3/ministral3-8b-super-vision-13.yaml"
   gpus: 1
   hardware: "H200"
-  minutes: 17
+  minutes: 21
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
 # ------------------------------------------------------------------------------------------------------------
 result:
-  metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward)"
+  metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)"
   unit: "reward"
-  baseline: 0.2777
-  value: 0.6367
+  baseline: 0.2713
+  value: 0.6208
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Round-2 Halo VLM LoRA SFT r=32, alpha=64 on language_model projections on targeted hard-task upsampled curriculum, merged) on 78 held-out examples (6 per task x 13 tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024"
+  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Halo VLM LoRA SFT r=32, alpha=64 on language_model projections on targeted hard-task upsampled curriculum, merged) on all 146 held-out examples (12 each for 8 core tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024; 1000-resample stratified bootstrap 95% CI [58.3%, 66.3%]"
   points:
-    - {label: "macro_reward (13 tasks, n=78)", baseline: 0.2777, value: 0.6367}
-    - {label: "macro_format_valid_rate (13 tasks, n=78)", baseline: 0.0513, value: 0.9231}
-    - {label: "open_vocab_seg (n=6)", baseline: 0.3655, value: 0.3518}
-    - {label: "referring_seg (n=6)", baseline: 0.3312, value: 0.4744}
-    - {label: "pointing_count (n=6)", baseline: 0.3784, value: 0.6600}
-    - {label: "pose_keypoints (n=6)", baseline: 0.2219, value: 0.4799}
-    - {label: "gui_grounding (n=6)", baseline: 0.1910, value: 0.9723}
-    - {label: "depth_3d (n=6)", baseline: 0.0766, value: 0.4747}
-    - {label: "doc_ocr_diagram (n=6)", baseline: 0.3105, value: 1.0}
-    - {label: "video_tracking (n=6)", baseline: 0.3778, value: 0.3233}
-    - {label: "counterfactual_physics (n=6)", baseline: 0.2634, value: 0.7637}
-    - {label: "meaningful_absence (n=6)", baseline: 0.3855, value: 0.8413}
-    - {label: "sql_over_pixels (n=6)", baseline: 0.4999, value: 0.6170}
-    - {label: "gaze_intent (n=6)", baseline: 0.1001, value: 0.4794}
-    - {label: "causal_hazard (n=6)", baseline: 0.1082, value: 0.8393}
+    - {label: "macro_reward (13 tasks, N=146)", baseline: 0.2713, value: 0.6208}
+    - {label: "macro_format_valid_rate (13 tasks, N=146)", baseline: 0.0462, value: 0.9103}
+    - {label: "macro_pass_rate_70 (13 tasks, N=146)", baseline: 0.0628, value: 0.4321}
+    - {label: "open_vocab_seg (n=12)", baseline: 0.3739, value: 0.4057}
+    - {label: "referring_seg (n=12)", baseline: 0.3496, value: 0.4696}
+    - {label: "pointing_count (n=12)", baseline: 0.3841, value: 0.6191}
+    - {label: "pose_keypoints (n=12)", baseline: 0.1935, value: 0.4039}
+    - {label: "gui_grounding (n=12)", baseline: 0.2534, value: 0.9550}
+    - {label: "depth_3d (n=12)", baseline: 0.1258, value: 0.4918}
+    - {label: "doc_ocr_diagram (n=12)", baseline: 0.3062, value: 1.0000}
+    - {label: "video_tracking (n=12)", baseline: 0.2838, value: 0.3381}
+    - {label: "counterfactual_physics (n=10)", baseline: 0.3124, value: 0.7466}
+    - {label: "meaningful_absence (n=10)", baseline: 0.2611, value: 0.6482}
+    - {label: "sql_over_pixels (n=10)", baseline: 0.4699, value: 0.6466}
+    - {label: "gaze_intent (n=10)", baseline: 0.0681, value: 0.4874}
+    - {label: "causal_hazard (n=10)", baseline: 0.1449, value: 0.8583}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -87,7 +88,7 @@ finetune:
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 6 --max-new-tokens 1024 --temperature 0.0 --output-json eval_sv13_ministral3.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -111,9 +112,9 @@ builds_on:
   - "OpenImages V7"
 writeup: ""
 artifacts:
-  - "data/smoke_inspect/eval_sv13_ministral3_r2.json"
-  - "data/smoke_inspect/eval_sv13_ministral3.json"
+  - "data/benchmarks/full_146/bench146_ministral3.json"
+  - "data/benchmarks/charts/benchmark_summary.json"
 agents: []
-notes: "Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2777 to 0.6367 (+0.3590, 2.29x; up from 0.5237 in Round 1) and macro format validity from 5.1% to 92.3% on 78 held-out examples (6/task), improving 11 of 13 tasks (including referring_seg 0.1166 -> 0.4744 and open_vocab_seg 0.1461 -> 0.3518). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) on 6 held-out examples per task (78 total) from rohanarun/Super-Vision-13-dataset. open_vocab_seg and video_tracking still show mild reward gaps relative to base despite large format-validity gains (0% -> 66.7% and 50.0%) and would benefit from verifiable-reward RL."
+notes: "Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2713 to 0.6208 (+34.95 pp, 2.29x; 95% bootstrap CI [58.3%, 66.3%]), strict JSON format validity from 4.6% to 91.0%, and pass@0.7 from 6.3% to 43.2%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. open_vocab_seg (66.7% format validity) and video_tracking (50.0% format validity) show the smallest reward margins and would benefit from verifiable-reward RL."
 extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}

@@ -10,9 +10,9 @@
 
 ## What we did and why
 
-Off-the-shelf `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Pixtral vision tower + Ministral-3 text backbone) rarely follows strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `5.1%` and its macro verifiable reward is `0.2777`.
+Off-the-shelf `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Pixtral vision tower + Ministral-3 text backbone) rarely follows strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: across all 146 held-out Super-Vision examples spanning 13 tasks, its strict JSON format validity is only `4.6%` and its macro verifiable reward is `0.2713` (95% CI `[24.1%, 30.3%]`).
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`) targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts 13-task macro reward from **0.2777 → 0.6367 (+0.3590, 2.29×; up from 0.5237 in Round 1)** and macro format validity from **5.1% → 92.3%**, improving 11 of 13 tasks (reaching `1.0000` on `doc_ocr_diagram`, `0.9723` on `gui_grounding`, `0.8413` on `meaningful_absence`, and `0.8393` on `causal_hazard`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`) targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness (`modal_bench146.py`, `generate_benchmark_charts.py`). Post-training `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts full-146 13-task macro reward from **0.2713 → 0.6208 (+34.95 pp, 2.29×; 95% bootstrap CI `[58.3%, 66.3%]`)**, strict JSON format validity from **4.6% → 91.0%**, and pass@0.7 from **6.3% → 43.2%**, improving **all 13 tasks** (reaching `1.0000` on `doc_ocr_diagram`, `0.9550` on `gui_grounding`, `0.8583` on `causal_hazard`, and `0.7466` on `counterfactual_physics`).
 
 ## Method
 
@@ -25,38 +25,41 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_ministral3_r2.json`) on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on **all 146 held-out examples** (`12` each for 8 core spatial/dense tasks + `10` each for 5 visual reasoning tasks) from `rohanarun/Super-Vision-13-dataset` (`bench146_ministral3.json`) on 1× H200 (141 GB), with 1,000-resample stratified bootstrap 95% confidence intervals:
 
-| Task (`n=6` each) | Base Reward (`Ministral-3-8B`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Ministral3-8B`) | Delta | Base Format Valid | Round-2 Format Valid |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | **0.3655** | 0.3518 | -0.0136 | 0.0% | 66.7% |
-| `referring_seg` | 0.3312 | **0.4744** | +0.1433 | 0.0% | 100.0% |
-| `pointing_count` | 0.3784 | **0.6600** | +0.2816 | 0.0% | 100.0% |
-| `pose_keypoints` | 0.2219 | **0.4799** | +0.2581 | 0.0% | 83.3% |
-| `gui_grounding` | 0.1910 | **0.9723** | +0.7813 | 0.0% | 100.0% |
-| `depth_3d` | 0.0766 | **0.4747** | +0.3981 | 0.0% | 100.0% |
-| `doc_ocr_diagram` | 0.3105 | **1.0000** | +0.6895 | 0.0% | 100.0% |
-| `video_tracking` | **0.3778** | 0.3233 | -0.0545 | 0.0% | 50.0% |
-| `counterfactual_physics` | 0.2634 | **0.7637** | +0.5003 | 0.0% | 100.0% |
-| `meaningful_absence` | 0.3855 | **0.8413** | +0.4558 | 0.0% | 100.0% |
-| `sql_over_pixels` | 0.4999 | **0.6170** | +0.1171 | 16.7% | 100.0% |
-| `gaze_intent` | 0.1001 | **0.4794** | +0.3793 | 0.0% | 100.0% |
-| `causal_hazard` | 0.1082 | **0.8393** | +0.7311 | 50.0% | 100.0% |
-| **MACRO (13 tasks, `n=78`)** | **0.2777** | **0.6367** | **+0.3590 (2.29×)** | **5.1%** | **92.3%** |
+| Task | `n` | Base Reward (`Ministral-3-8B`) | Tuned Reward (`rohanarun/Super-Vision-Ministral3-8B`) | Delta | Base Format Valid | Tuned Format Valid |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `open_vocab_seg` | 12 | 0.3739 | **0.4057** | +0.0318 | 0.0% | 66.7% |
+| `referring_seg` | 12 | 0.3496 | **0.4696** | +0.1200 | 0.0% | 83.3% |
+| `pointing_count` | 12 | 0.3841 | **0.6191** | +0.2350 | 0.0% | 100.0% |
+| `pose_keypoints` | 12 | 0.1935 | **0.4039** | +0.2104 | 0.0% | 83.3% |
+| `gui_grounding` | 12 | 0.2534 | **0.9550** | +0.7016 | 0.0% | 100.0% |
+| `depth_3d` | 12 | 0.1258 | **0.4918** | +0.3660 | 0.0% | 100.0% |
+| `doc_ocr_diagram` | 12 | 0.3062 | **1.0000** | +0.6938 | 0.0% | 100.0% |
+| `video_tracking` | 12 | 0.2838 | **0.3381** | +0.0543 | 0.0% | 50.0% |
+| `counterfactual_physics` | 10 | 0.3124 | **0.7466** | +0.4343 | 0.0% | 100.0% |
+| `meaningful_absence` | 10 | 0.2611 | **0.6482** | +0.3871 | 0.0% | 100.0% |
+| `sql_over_pixels` | 10 | 0.4699 | **0.6466** | +0.1767 | 10.0% | 100.0% |
+| `gaze_intent` | 10 | 0.0681 | **0.4874** | +0.4193 | 0.0% | 100.0% |
+| `causal_hazard` | 10 | 0.1449 | **0.8583** | +0.7134 | 50.0% | 100.0% |
+| **MACRO (13 tasks)** | **146** | **0.2713** `[24.1%, 30.3%]` | **0.6208** `[58.3%, 66.3%]` | **+34.95 pp (2.29×)** | **4.6%** | **91.0%** |
+
+- **Pass@0.7 (macro):** `6.3% → 43.2%` (+36.92 pp)
+- **Micro reward (`N=146`):** `0.2726 → 0.6169` (+34.43 pp)
 
 ## How to reproduce
 
-### 1. Deterministic 13-Task Evaluation (~17 minutes on 1× H200)
+### 1. Deterministic Full-146 13-Task Evaluation (~21 minutes on 1× H200)
 
 ```bash
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 \
   --model-name-or-path rohanarun/Super-Vision-Ministral3-8B \
   --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
-  --max-per-task 6 \
+  --max-per-task 0 \
   --max-new-tokens 1024 \
   --temperature 0.0 \
-  --output-json eval_sv13_ministral3.json
+  --output-json bench146_ministral3.json
 ```
 
 ### 2. Halo VLM SFT Training (1× H200)
@@ -68,14 +71,13 @@ torchrun --nproc_per_node=1 scripts/training/sft.py \
   --report_to none
 ```
 
-### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_runner.py`)
+### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_runner.py` & `modal_bench146.py`)
 
 ```bash
 modal run scripts/vision/super_vision_13/modal_sv13_runner.py \
   --stage sft --base-yaml examples/sft/ministral3/ministral3-8b-super-vision-13.yaml
-modal run scripts/vision/super_vision_13/modal_sv13_runner.py \
-  --stage eval --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 \
-  --target-model rohanarun/Super-Vision-Ministral3-8B --max-per-task 6
+modal run scripts/vision/super_vision_13/modal_bench146.py --models ministral3
+python3 scripts/vision/super_vision_13/generate_benchmark_charts.py
 ```
 
 ## Platforms used
@@ -96,8 +98,8 @@ modal run scripts/vision/super_vision_13/modal_sv13_runner.py \
 
 ## Limits
 
-- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed) on 6 held-out examples per task (`78` total) from `rohanarun/Super-Vision-13-dataset`.
-- Polygon segmentation (`open_vocab_seg`, `referring_seg`) and `video_tracking` show reward regressions relative to base despite improved JSON format compliance (`0% → 33.3%–50.0%`) and would benefit from task-weighted SFT or verifiable-reward RL.
+- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed) across all 146 held-out examples (`12` each for 8 core tasks, `10` each for 5 reasoning tasks) from `rohanarun/Super-Vision-13-dataset`.
+- `open_vocab_seg` (`66.7%` format validity) and 3-frame `video_tracking` (`50.0%` format validity) show the smallest reward gains despite large format-compliance improvements and would benefit from task-weighted SFT or verifiable-reward RL.
 - Public writeup URL, X post, and `final_review: true` will be added before the final competition cutoff.
 
 ## Acknowledgment
