@@ -10,9 +10,9 @@
 
 ## What we did and why
 
-Off-the-shelf `google/gemma-4-E4B-it` struggles to emit reliable, schema-compliant `[0, 1000]` spatial JSON across dense vision and visual-reasoning tasks: on open-vocabulary polygon segmentation it frequently falls back to internal `<unused...>` mask tokens (`open_vocab_seg` reward `0.0416`, `16.7%` format validity), and across 13 unified vision tasks its overall macro format validity is only `35.9%` (`macro_reward = 0.4014`).
+Off-the-shelf `google/gemma-4-E4B-it` struggles to emit reliable, schema-compliant `[0, 1000]` spatial JSON across dense vision and visual-reasoning tasks: on open-vocabulary polygon segmentation it frequently falls back to internal `<unused...>` mask tokens (`open_vocab_seg` reward `0.1458`, `16.7%` format validity), and across the full 146-example 13-task held-out benchmark its overall strict JSON format validity is only `33.8%` (`macro_reward = 0.4023`, 95% CI `[36.1%, 44.7%]`).
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/`, `scripts/vision/`, `scripts/segmentation/`, and `examples/sft/gemma4/`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT training pipeline with targeted hard-task upsampling (`build_r2_curriculum.py`), and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `google/gemma-4-E4B-it` into [`rohanarun/Super-Vision`](https://huggingface.co/rohanarun/Super-Vision) lifts 13-task macro reward from **0.4014 → 0.6686 (+0.2671, 1.67×; up from 0.5986 in Round 1)** and macro format validity from **35.9% → 94.9%**. In addition, our dedicated two-stage SAM 3 polygon segmentation pipeline (Stage-1 SFT + Stage-2 SMPO) lifted held-out `val50` open-vocabulary segmentation `mIoU` from **0.0563 → 0.3023 (+0.2460, 5.37×)**, `cIoU` from **0.0844 → 0.3741**, and eliminated hard-negative false positives (`neg_fpr 0.2308 → 0.0000`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/`, `scripts/vision/`, `scripts/segmentation/`, and `examples/sft/gemma4/`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT training pipeline with targeted hard-task upsampling (`build_r2_curriculum.py`), and deterministic 13-task verifiable evaluation harness (`modal_bench146.py`, `generate_benchmark_charts.py`). Round-2 post-training of `google/gemma-4-E4B-it` into [`rohanarun/Super-Vision`](https://huggingface.co/rohanarun/Super-Vision) lifts full-146 13-task macro reward from **0.4023 → 0.6686 (+26.63 pp, 1.66×; 95% bootstrap CI `[62.8%, 70.7%]`)**, strict JSON format validity from **33.8% → 93.8%**, and pass@0.7 from **23.3% → 55.3%**. In addition, our dedicated two-stage SAM 3 polygon segmentation pipeline (Stage-1 SFT + Stage-2 SMPO) lifted held-out `val50` open-vocabulary segmentation `mIoU` from **0.0563 → 0.3023 (+0.2460, 5.37×)**, `cIoU` from **0.0844 → 0.3741**, and eliminated hard-negative false positives (`neg_fpr 0.2308 → 0.0000`).
 
 ## Method
 
@@ -27,26 +27,29 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-### 1. Unified 13-Task Super-Vision Evaluation — Round 2 (`eval_sv13_gemma4_r2.json`)
+### 1. Full 146-Example Unified 13-Task Super-Vision Benchmark — Round 2 (`bench146_gemma4.json`)
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `attn_implementation=eager`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `attn_implementation=eager`) on **all 146 held-out examples** (`12` each for 8 core spatial/dense tasks + `10` each for 5 visual reasoning tasks) from `rohanarun/Super-Vision-13-dataset` on 1× H200 (141 GB), with 1,000-resample stratified bootstrap 95% confidence intervals:
 
-| Task (`n=6` each) | Base Reward (`google/gemma-4-E4B-it`) | Round-2 Tuned Reward (`rohanarun/Super-Vision`) | Delta | Base Format Valid | Round-2 Format Valid |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | 0.0416 | **0.4598** | +0.4183 | 16.7% | 100.0% |
-| `referring_seg` | 0.2277 | **0.6243** | +0.3966 | 16.7% | 100.0% |
-| `pointing_count` | 0.4143 | **0.6729** | +0.2586 | 16.7% | 100.0% |
-| `pose_keypoints` | 0.2449 | **0.6311** | +0.3862 | 0.0% | 100.0% |
-| `gui_grounding` | 0.9278 | **0.9975** | +0.0698 | 100.0% | 100.0% |
-| `depth_3d` | 0.2593 | **0.4116** | +0.1524 | 0.0% | 100.0% |
-| `doc_ocr_diagram` | 0.1529 | **0.9998** | +0.8470 | 0.0% | 100.0% |
-| `video_tracking` | **0.3543** | 0.3385 | -0.0158 | 0.0% | 50.0% |
-| `counterfactual_physics` | 0.4291 | **0.9778** | +0.5487 | 16.7% | 100.0% |
-| `meaningful_absence` | 0.6595 | **0.9095** | +0.2501 | 100.0% | 100.0% |
-| `sql_over_pixels` | **0.6234** | 0.5832 | -0.0402 | 66.7% | 100.0% |
-| `gaze_intent` | **0.3313** | 0.2544 | -0.0768 | 50.0% | 100.0% |
-| `causal_hazard` | 0.5525 | **0.8307** | +0.2782 | 83.3% | 83.3% |
-| **MACRO (13 tasks, `n=78`)** | **0.4014** | **0.6686** | **+0.2671 (1.67×)** | **35.9%** | **94.9%** |
+| Task | `n` | Base Reward (`google/gemma-4-E4B-it`) | Round-2 Tuned Reward (`rohanarun/Super-Vision`) | Delta | Base Format Valid | Round-2 Format Valid |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `open_vocab_seg` | 12 | 0.1458 | **0.5941** | +0.4483 | 16.7% | 100.0% |
+| `referring_seg` | 12 | 0.2525 | **0.6618** | +0.4093 | 16.7% | 100.0% |
+| `pointing_count` | 12 | 0.4537 | **0.6945** | +0.2409 | 16.7% | 100.0% |
+| `pose_keypoints` | 12 | 0.2125 | **0.6154** | +0.4030 | 0.0% | 100.0% |
+| `gui_grounding` | 12 | 0.8666 | **0.9963** | +0.1297 | 100.0% | 100.0% |
+| `depth_3d` | 12 | 0.2479 | **0.4309** | +0.1831 | 0.0% | 100.0% |
+| `doc_ocr_diagram` | 12 | 0.2153 | **0.9979** | +0.7826 | 0.0% | 100.0% |
+| `video_tracking` | 12 | 0.3447 | **0.3519** | +0.0072 | 0.0% | 50.0% |
+| `counterfactual_physics` | 10 | 0.4828 | **0.9688** | +0.4860 | 10.0% | 100.0% |
+| `meaningful_absence` | 10 | 0.6081 | **0.8160** | +0.2079 | 100.0% | 100.0% |
+| `sql_over_pixels` | 10 | **0.6298** | 0.5652 | -0.0646 | 60.0% | 90.0% |
+| `gaze_intent` | 10 | **0.2912** | 0.2040 | -0.0872 | 40.0% | 100.0% |
+| `causal_hazard` | 10 | 0.4796 | **0.7950** | +0.3154 | 80.0% | 80.0% |
+| **MACRO (13 tasks)** | **146** | **0.4023** `[36.1%, 44.7%]` | **0.6686** `[62.8%, 70.7%]` | **+26.63 pp (1.66×)** | **33.8%** | **93.8%** |
+
+- **Pass@0.7 (macro):** `23.3% → 55.3%` (+31.92 pp)
+- **Micro reward (`N=146`):** `0.3958 → 0.6685` (+27.27 pp)
 
 ### 2. Dedicated Open-Vocabulary Segmentation Stage-2 SMPO (`eval_smpo_val50.json`)
 
@@ -58,17 +61,17 @@ On the first 50 held-out examples (`37` positive, `13` hard-negative) of `rohana
 
 ## How to reproduce
 
-### 1. Deterministic 13-Task Evaluation (~25 minutes on 1× H200)
+### 1. Deterministic Full-146 13-Task Evaluation (~32 minutes on 1× H200)
 
 ```bash
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model google/gemma-4-E4B-it \
   --model-name-or-path rohanarun/Super-Vision \
   --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
-  --max-per-task 6 \
+  --max-per-task 0 \
   --max-new-tokens 1024 \
   --temperature 0.0 \
-  --output-json eval_sv13_gemma4.json
+  --output-json bench146_gemma4.json
 ```
 
 ### 2. Halo VLM SFT Training (1× H200)
@@ -81,12 +84,12 @@ torchrun --nproc_per_node=1 scripts/training/sft.py \
   --report_to none
 ```
 
-### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_runner.py`)
+### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_runner.py` & `modal_bench146.py`)
 
 ```bash
 modal run scripts/vision/super_vision_13/modal_sv13_runner.py --stage merge
-modal run scripts/vision/super_vision_13/modal_sv13_runner.py --stage eval \
-  --baseline-model google/gemma-4-E4B-it --target-model rohanarun/Super-Vision --max-per-task 6
+modal run scripts/vision/super_vision_13/modal_bench146.py --models gemma4
+python3 scripts/vision/super_vision_13/generate_benchmark_charts.py
 ```
 
 ## Platforms used
@@ -107,8 +110,8 @@ modal run scripts/vision/super_vision_13/modal_sv13_runner.py --stage eval \
 
 ## Limits
 
-- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed) on 6 held-out examples per task (`78` total) from `rohanarun/Super-Vision-13-dataset`.
-- Three tasks (`video_tracking`, `sql_over_pixels`, `gaze_intent`) show mild reward regressions relative to base `google/gemma-4-E4B-it` despite improved format compliance on all three; task-balanced sampling and multi-task verifiable RL remain future work.
+- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed) across all 146 held-out examples (`12` each for 8 core tasks, `10` each for 5 reasoning tasks) from `rohanarun/Super-Vision-13-dataset`.
+- Two tasks (`sql_over_pixels`, `gaze_intent`) show mild reward regressions relative to base `google/gemma-4-E4B-it` despite improved strict JSON format compliance; task-balanced sampling and multi-task verifiable RL remain future work.
 - Public writeup URL, X post, and `final_review: true` will be added before the final competition cutoff.
 
 ## Acknowledgment
