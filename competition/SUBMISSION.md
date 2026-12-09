@@ -10,9 +10,9 @@
 
 ## What we did and why
 
-Off-the-shelf `Qwen/Qwen3.5-9B` (natively multimodal, evaluated with `enable_thinking=False` for direct structured JSON emission) rarely adheres to strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: on 78 held-out Super-Vision examples across 13 tasks, its macro format validity is only `3.8%` and its macro verifiable reward is `0.1361`.
+Off-the-shelf `Qwen/Qwen3.5-9B` (natively multimodal, evaluated with `enable_thinking=False` for direct structured JSON emission) rarely adheres to strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: across all 146 held-out Super-Vision examples spanning 13 tasks, its strict JSON format validity is only `3.8%` and its macro verifiable reward is `0.1328` (95% CI `[10.3%, 16.6%]`).
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`), and deterministic 13-task verifiable evaluation harness. Round-2 post-training of `Qwen/Qwen3.5-9B` into [`rohanarun/Super-Vision-Qwen3.5-9B`](https://huggingface.co/rohanarun/Super-Vision-Qwen3.5-9B) lifts 13-task macro reward from **0.1361 → 0.7213 (+0.5852, 5.30×; up from 0.6818 in Round 1)** and macro format validity from **3.8% → 88.5%**, improving **every single one of the 13 tasks** (reaching `0.95–1.00` on `doc_ocr_diagram`, `gui_grounding`, `counterfactual_physics`, `meaningful_absence`, and `causal_hazard`, and lifting `referring_seg` from `0.1664 → 0.6017`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), two-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`), and deterministic 13-task verifiable evaluation harness (`modal_bench146.py`, `generate_benchmark_charts.py`). Round-2 post-training of `Qwen/Qwen3.5-9B` into [`rohanarun/Super-Vision-Qwen3.5-9B`](https://huggingface.co/rohanarun/Super-Vision-Qwen3.5-9B) lifts full-146 13-task macro reward from **0.1328 → 0.7142 (+58.14 pp, 5.38×; 95% bootstrap CI `[66.8%, 75.9%]`)**, strict JSON format validity from **3.8% → 88.7%**, and pass@0.7 from **4.6% → 64.9%**, improving **every single one of the 13 tasks** (reaching `0.87–1.00` on `doc_ocr_diagram`, `gui_grounding`, `counterfactual_physics`, `meaningful_absence`, and `causal_hazard`, and lifting `referring_seg` from `0.0000 → 0.6574`).
 
 ## Method
 
@@ -25,38 +25,41 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
 
 ## Results
 
-Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `enable_thinking=False`) on 78 held-out examples (`6` per task × `13` tasks) from `rohanarun/Super-Vision-13-dataset` (`eval_sv13_qwen35_r2.json`) on 1× H200 (141 GB):
+Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`, `enable_thinking=False`) on **all 146 held-out examples** (`12` each for 8 core spatial/dense tasks + `10` each for 5 visual reasoning tasks) from `rohanarun/Super-Vision-13-dataset` (`bench146_qwen35.json`) on 1× H200 (141 GB), with 1,000-resample stratified bootstrap 95% confidence intervals:
 
-| Task (`n=6` each) | Base Reward (`Qwen/Qwen3.5-9B`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Qwen3.5-9B`) | Delta | Base Format Valid | Round-2 Format Valid |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | 0.0000 | **0.2773** | +0.2773 | 0.0% | 33.3% |
-| `referring_seg` | 0.0000 | **0.6017** | +0.6017 | 0.0% | 83.3% |
-| `pointing_count` | 0.0000 | **0.6864** | +0.6864 | 0.0% | 100.0% |
-| `pose_keypoints` | 0.1071 | **0.6812** | +0.5741 | 0.0% | 83.3% |
-| `gui_grounding` | 0.0000 | **0.9960** | +0.9960 | 0.0% | 100.0% |
-| `depth_3d` | 0.3550 | **0.4374** | +0.0824 | 0.0% | 100.0% |
-| `doc_ocr_diagram` | 0.0000 | **1.0000** | +1.0000 | 0.0% | 100.0% |
-| `video_tracking` | 0.2769 | **0.3902** | +0.1133 | 0.0% | 50.0% |
-| `counterfactual_physics` | 0.2143 | **0.9904** | +0.7761 | 0.0% | 100.0% |
-| `meaningful_absence` | 0.1344 | **0.9671** | +0.8327 | 0.0% | 100.0% |
-| `sql_over_pixels` | 0.2501 | **0.6841** | +0.4340 | 0.0% | 100.0% |
-| `gaze_intent` | 0.0980 | **0.7092** | +0.6112 | 0.0% | 100.0% |
-| `causal_hazard` | 0.3333 | **0.9555** | +0.6222 | 50.0% | 100.0% |
-| **MACRO (13 tasks, `n=78`)** | **0.1361** | **0.7213** | **+0.5852 (5.30×)** | **3.8%** | **88.5%** |
+| Task | `n` | Base Reward (`Qwen/Qwen3.5-9B`) | Round-2 Tuned Reward (`rohanarun/Super-Vision-Qwen3.5-9B`) | Delta | Base Format Valid | Round-2 Format Valid |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `open_vocab_seg` | 12 | 0.0000 | **0.3634** | +0.3634 | 0.0% | 50.0% |
+| `referring_seg` | 12 | 0.0000 | **0.6574** | +0.6574 | 0.0% | 91.7% |
+| `pointing_count` | 12 | 0.0000 | **0.6967** | +0.6967 | 0.0% | 100.0% |
+| `pose_keypoints` | 12 | 0.0850 | **0.5576** | +0.4727 | 0.0% | 91.7% |
+| `gui_grounding` | 12 | 0.0000 | **0.9970** | +0.9970 | 0.0% | 100.0% |
+| `depth_3d` | 12 | 0.3057 | **0.4442** | +0.1385 | 0.0% | 100.0% |
+| `doc_ocr_diagram` | 12 | 0.0000 | **1.0000** | +1.0000 | 0.0% | 100.0% |
+| `video_tracking` | 12 | 0.2364 | **0.4110** | +0.1746 | 0.0% | 50.0% |
+| `counterfactual_physics` | 10 | 0.2172 | **0.9943** | +0.7770 | 0.0% | 100.0% |
+| `meaningful_absence` | 10 | 0.1520 | **0.9728** | +0.8208 | 0.0% | 100.0% |
+| `sql_over_pixels` | 10 | 0.2701 | **0.6651** | +0.3950 | 0.0% | 80.0% |
+| `gaze_intent` | 10 | 0.0798 | **0.6526** | +0.5728 | 0.0% | 100.0% |
+| `causal_hazard` | 10 | 0.3800 | **0.8725** | +0.4925 | 50.0% | 90.0% |
+| **MACRO (13 tasks)** | **146** | **0.1328** `[10.3%, 16.6%]` | **0.7142** `[66.8%, 75.9%]` | **+58.14 pp (5.38×)** | **3.8%** | **88.7%** |
+
+- **Pass@0.7 (macro):** `4.6% → 64.9%` (+60.26 pp)
+- **Micro reward (`N=146`):** `0.1268 → 0.7062` (+57.93 pp)
 
 ## How to reproduce
 
-### 1. Deterministic 13-Task Evaluation (~24 minutes on 1× H200)
+### 1. Deterministic Full-146 13-Task Evaluation (~26 minutes on 1× H200)
 
 ```bash
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model Qwen/Qwen3.5-9B \
   --model-name-or-path rohanarun/Super-Vision-Qwen3.5-9B \
   --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
-  --max-per-task 6 \
+  --max-per-task 0 \
   --max-new-tokens 1024 \
   --temperature 0.0 \
-  --output-json eval_sv13_qwen35.json
+  --output-json bench146_qwen35.json
 ```
 
 ### 2. Halo VLM SFT Training (1× H200)
@@ -68,11 +71,12 @@ torchrun --nproc_per_node=1 scripts/training/sft.py \
   --report_to none
 ```
 
-### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_qwen_runner.py`)
+### 3. End-to-End Modal Pipeline (`scripts/vision/super_vision_13/modal_sv13_qwen_runner.py` & `modal_bench146.py`)
 
 ```bash
 modal run scripts/vision/super_vision_13/modal_sv13_qwen_runner.py --stage sft
-modal run scripts/vision/super_vision_13/modal_sv13_qwen_runner.py --stage eval --max-per-task 6
+modal run scripts/vision/super_vision_13/modal_bench146.py --models qwen35
+python3 scripts/vision/super_vision_13/generate_benchmark_charts.py
 ```
 
 ## Platforms used
@@ -93,8 +97,8 @@ modal run scripts/vision/super_vision_13/modal_sv13_qwen_runner.py --stage eval 
 
 ## Limits
 
-- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed, `enable_thinking=False`) on 6 held-out examples per task (`78` total) from `rohanarun/Super-Vision-13-dataset`.
-- Dense polygon segmentation tasks (`open_vocab_seg`, `referring_seg`) still exhibit lower format validity (`33.3%–50.0%`) due to long vertex sequences and would benefit from verifiable-reward RL/SMPO.
+- Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed, `enable_thinking=False`) across all 146 held-out examples (`12` each for 8 core tasks, `10` each for 5 reasoning tasks) from `rohanarun/Super-Vision-13-dataset`.
+- Dense polygon segmentation (`open_vocab_seg`, `50.0%` format validity) and 3-frame `video_tracking` (`50.0%` format validity) still exhibit lower format validity due to long vertex/trajectory sequences and would benefit from verifiable-reward RL/SMPO.
 - Public writeup URL, X post, and `final_review: true` will be added before the final competition cutoff.
 
 ## Acknowledgment
