@@ -67,7 +67,8 @@ On the first 50 held-out examples (`37` positive, `13` hard-negative) of `rohana
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model google/gemma-4-E4B-it \
   --model-name-or-path rohanarun/Super-Vision \
-  --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
+  --eval-dataset rohanarun/Super-Vision-13-dataset \
+  --split validation \
   --max-per-task 0 \
   --max-new-tokens 1024 \
   --temperature 0.0 \
@@ -79,7 +80,7 @@ python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
 ```bash
 torchrun --nproc_per_node=1 scripts/training/sft.py \
   examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml \
-  --dataset /mnt/halo/data/super_vision_13/train.jsonl \
+  --dataset rohanarun/Super-Vision-13-dataset \
   --attn_implementation eager \
   --report_to none
 ```

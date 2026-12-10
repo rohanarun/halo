@@ -33,7 +33,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
   config: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
   gpus: 1
   hardware: "H200"
@@ -84,11 +84,11 @@ optimization:
 finetune:
   checkpoint: "rohanarun/Super-Vision"
   recipe: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --attn_implementation eager --report_to none"
+  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset rohanarun/Super-Vision-13-dataset --attn_implementation eager --report_to none"
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -111,10 +111,7 @@ builds_on:
   - "unsloth/sam3.1"
   - "OpenImages V7"
 writeup: ""
-artifacts:
-  - "data/benchmarks/full_146/bench146_gemma4.json"
-  - "data/benchmarks/charts/benchmark_summary.json"
-  - "data/smoke_inspect/eval_smpo_val50.json"
+artifacts: []
 agents: []
 notes: "Full 146-example (N=146) held-out benchmark of Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4023 to 0.6686 (+26.63 pp, 1.66x; 95% bootstrap CI [62.8%, 70.7%]), strict JSON format validity from 33.8% to 93.8%, and pass@0.7 from 23.3% to 55.3%. Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Two tasks (sql_over_pixels, gaze_intent) show mild regression relative to base Gemma 4 E4B despite higher strict JSON format compliance, and are candidates for task-weighted SFT or verifiable-reward RL."
