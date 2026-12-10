@@ -10,9 +10,8 @@ description: 'Post-trains google/gemma-4-E4B-it with two-round Halo VLM SFT on t
   polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x).'
 base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path
-    rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens
-    1024 --temperature 0.0 --output-json bench146_gemma4.json
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset
+    rohanarun/Super-Vision-13-dataset --attn_implementation eager --report_to none
   config: examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml
   gpus: 1
   hardware: H200
