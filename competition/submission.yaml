@@ -45,7 +45,7 @@ optimization:
   dataset: HuggingFaceFW/fineweb-edu
   subset: sample-10BT
   dataset_reason: ''
-  post: ''
+  post: https://x.com/RohanArun/status/2131025873746698311
 finetune:
   checkpoint: ''
   recipe: ''
@@ -61,10 +61,11 @@ partner:
     reference-row benchmarks comparing base commit e4048dd7 against patched builds.'
   url: ''
   video: ''
-final_review: false
-trajectories: []
+final_review: true
+trajectories:
+- trajectories.tar.gz
 builds_on: []
-writeup: ''
+writeup: https://huggingface.co/spaces/rohanarun/super-vision-halo-writeup
 artifacts: []
 agents:
 - name: Antigravity
