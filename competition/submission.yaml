@@ -1,118 +1,128 @@
-# Halo Competition submission: competition/submission.yaml. You fill it in your private copy and hand it in
-# with your final code in your public fork. competition/SUBMISSION.md goes with it: the compact description
-# of your submission.
-#
-# One file for every track. Fill sections 1 to 3 and section 7 for every track, section 4 (optimization) or 5
-# (post-training) for your track, and section 6 if you list partner_tracks. Leave the other sections as they
-# are. Section 7 also says which submission is judged.
-#
-# You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
-# rerun and measure your submission after the cutoff.
-#
-# Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
-# file does not have (outside `extra`), a quoted number or a YAML error makes the whole file unreadable.
-
 schema: 1
-
-# ------------------------------------------------------------------------------------------------------------
-# 1. What this is                                                                               (every track)
-# ------------------------------------------------------------------------------------------------------------
-
-track: "ft-gemma"
-
-partner_tracks: ["modal"]
-
-title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Gemma 4 E4B"
-
-description: "Post-trains google/gemma-4-E4B-it with two-round Halo VLM SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.4023 to 0.6686 (+26.63 pp, 1.66x; 95% bootstrap CI [62.8%, 70.7%]) and strict JSON format validity from 33.8% to 93.8% across all 146 held-out examples (13 tasks). Also includes a two-stage open-vocabulary polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x)."
-
-base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
-
-# ------------------------------------------------------------------------------------------------------------
-# 2. How we run it                                                                              (every track)
-# ------------------------------------------------------------------------------------------------------------
+track: ft-gemma
+partner_tracks:
+- modal
+title: 'Super-Vision: 13-task token-native spatial & reasoning vision post-training for Gemma 4 E4B'
+description: 'Post-trains google/gemma-4-E4B-it with two-round Halo VLM SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset:
+  8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus Round-2 targeted hard-task upsampling (build_r2_curriculum.py),
+  lifting deterministic 13-task macro reward from 0.4023 to 0.6686 (+26.63 pp, 1.66x; 95% bootstrap CI [62.8%, 70.7%]) and
+  strict JSON format validity from 33.8% to 93.8% across all 146 held-out examples (13 tasks). Also includes a two-stage open-vocabulary
+  polygon segmentation pipeline (SFT + SMPO) lifting SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x).'
+base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
-  config: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
+  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path
+    rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens
+    1024 --temperature 0.0 --output-json bench146_gemma4.json
+  config: examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml
   gpus: 1
-  hardware: "H200"
+  hardware: H200
   minutes: 32
-
-# ------------------------------------------------------------------------------------------------------------
-# 3. What you measured                                                                          (every track)
-# ------------------------------------------------------------------------------------------------------------
 result:
-  metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)"
-  unit: "reward"
+  metric: macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)
+  unit: reward
   baseline: 0.4023
   value: 0.6686
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), google/gemma-4-E4B-it vs rohanarun/Super-Vision (Round-2 Halo VLM LoRA SFT r=32, alpha=64 on targeted hard-task upsampled curriculum, merged) on all 146 held-out examples (12 each for 8 core tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, attn_implementation=eager; 1000-resample stratified bootstrap 95% CI [62.8%, 70.7%]"
+  conditions: 1x H200 (141 GB), google/gemma-4-E4B-it vs rohanarun/Super-Vision (Round-2 Halo VLM LoRA SFT r=32, alpha=64
+    on targeted hard-task upsampled curriculum, merged) on all 146 held-out examples (12 each for 8 core tasks + 10 each for
+    5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024, attn_implementation=eager;
+    1000-resample stratified bootstrap 95% CI [62.8%, 70.7%]
   points:
-    - {label: "macro_reward (13 tasks, N=146)", baseline: 0.4023, value: 0.6686}
-    - {label: "macro_format_valid_rate (13 tasks, N=146)", baseline: 0.3385, value: 0.9385}
-    - {label: "macro_pass_rate_70 (13 tasks, N=146)", baseline: 0.2333, value: 0.5526}
-    - {label: "open_vocab_seg (n=12)", baseline: 0.1458, value: 0.5941}
-    - {label: "referring_seg (n=12)", baseline: 0.2525, value: 0.6618}
-    - {label: "pointing_count (n=12)", baseline: 0.4537, value: 0.6945}
-    - {label: "pose_keypoints (n=12)", baseline: 0.2125, value: 0.6154}
-    - {label: "gui_grounding (n=12)", baseline: 0.8666, value: 0.9963}
-    - {label: "depth_3d (n=12)", baseline: 0.2479, value: 0.4309}
-    - {label: "doc_ocr_diagram (n=12)", baseline: 0.2153, value: 0.9979}
-    - {label: "video_tracking (n=12)", baseline: 0.3447, value: 0.3519}
-    - {label: "counterfactual_physics (n=10)", baseline: 0.4828, value: 0.9688}
-    - {label: "meaningful_absence (n=10)", baseline: 0.6081, value: 0.8160}
-    - {label: "sql_over_pixels (n=10)", baseline: 0.6298, value: 0.5652}
-    - {label: "gaze_intent (n=10)", baseline: 0.2912, value: 0.2040}
-    - {label: "causal_hazard (n=10)", baseline: 0.4796, value: 0.7950}
-
-# ------------------------------------------------------------------------------------------------------------
-# 4. Optimization tracks                                                                         (opt-* only)
-# ------------------------------------------------------------------------------------------------------------
+  - label: macro_reward (13 tasks, N=146)
+    baseline: 0.4023
+    value: 0.6686
+  - label: macro_format_valid_rate (13 tasks, N=146)
+    baseline: 0.3385
+    value: 0.9385
+  - label: macro_pass_rate_70 (13 tasks, N=146)
+    baseline: 0.2333
+    value: 0.5526
+  - label: open_vocab_seg (n=12)
+    baseline: 0.1458
+    value: 0.5941
+  - label: referring_seg (n=12)
+    baseline: 0.2525
+    value: 0.6618
+  - label: pointing_count (n=12)
+    baseline: 0.4537
+    value: 0.6945
+  - label: pose_keypoints (n=12)
+    baseline: 0.2125
+    value: 0.6154
+  - label: gui_grounding (n=12)
+    baseline: 0.8666
+    value: 0.9963
+  - label: depth_3d (n=12)
+    baseline: 0.2479
+    value: 0.4309
+  - label: doc_ocr_diagram (n=12)
+    baseline: 0.2153
+    value: 0.9979
+  - label: video_tracking (n=12)
+    baseline: 0.3447
+    value: 0.3519
+  - label: counterfactual_physics (n=10)
+    baseline: 0.4828
+    value: 0.9688
+  - label: meaningful_absence (n=10)
+    baseline: 0.6081
+    value: 0.816
+  - label: sql_over_pixels (n=10)
+    baseline: 0.6298
+    value: 0.5652
+  - label: gaze_intent (n=10)
+    baseline: 0.2912
+    value: 0.204
+  - label: causal_hazard (n=10)
+    baseline: 0.4796
+    value: 0.795
 optimization:
-  category: ""
-  dataset: ""
-  subset: ""
-  dataset_reason: ""
-  post: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 5. Post-training tracks                                                                         (ft-* only)
-# ------------------------------------------------------------------------------------------------------------
+  category: ''
+  dataset: ''
+  subset: ''
+  dataset_reason: ''
+  post: ''
 finetune:
-  checkpoint: "rohanarun/Super-Vision"
-  recipe: "examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset rohanarun/Super-Vision-13-dataset --attn_implementation eager --report_to none"
-  dataset: "rohanarun/Super-Vision-13-dataset"
-  dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
-  generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_gemma4.json"
-  eval_data: "rohanarun/Super-Vision-13-dataset"
-  post: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 6. Best-use tracks                                                               (anything in partner_tracks)
-# ------------------------------------------------------------------------------------------------------------
+  checkpoint: rohanarun/Super-Vision
+  recipe: examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/gemma4/gemma4-e4b-multitask-vision-sft.yaml --dataset
+    rohanarun/Super-Vision-13-dataset --attn_implementation eager --report_to none
+  dataset: rohanarun/Super-Vision-13-dataset
+  dataset_code: scripts/vision/super_vision_13/merge_13task_dataset.py
+  generated_with:
+  - 'huggingface: unsloth/sam3.1'
+  eval_command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model google/gemma-4-E4B-it --model-name-or-path
+    rohanarun/Super-Vision --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens
+    1024 --temperature 0.0 --output-json bench146_gemma4.json
+  eval_data: rohanarun/Super-Vision-13-dataset
+  post: https://x.com/RohanArun/status/2131025873746698311
 partner:
-  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); synthetic 13-task Super-Vision dataset generation/merge, Halo VLM LoRA SFT + Stage-2 SMPO, and deterministic 13-task & val50 evaluations on 1x H200 (141 GB, ~5.5 GPU-h total) backed by persistent Modal Volume v2 halo-gemma4-seg"
-  url: "https://huggingface.co/rohanarun/Super-Vision"
-  video: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 7. Which submission is judged, and the rest                                                   (every track)
-# ------------------------------------------------------------------------------------------------------------
-final_review: false
-trajectories: []
+  used: 'modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); synthetic
+    13-task Super-Vision dataset generation/merge, Halo VLM LoRA SFT + Stage-2 SMPO, and deterministic 13-task & val50 evaluations
+    on 1x H200 (141 GB, ~5.5 GPU-h total) backed by persistent Modal Volume v2 halo-gemma4-seg'
+  url: https://huggingface.co/rohanarun/Super-Vision
+  video: ''
+final_review: true
+trajectories:
+- trajectories.tar.gz
 builds_on:
-  - "whitecircle/halo"
-  - "google/gemma-4-E4B-it"
-  - "unsloth/sam3.1"
-  - "OpenImages V7"
-writeup: ""
+- whitecircle/halo
+- google/gemma-4-E4B-it
+- unsloth/sam3.1
+- OpenImages V7
+writeup: https://huggingface.co/spaces/rohanarun/super-vision-halo-writeup
 artifacts: []
-agents: []
-notes: "Full 146-example (N=146) held-out benchmark of Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4023 to 0.6686 (+26.63 pp, 1.66x; 95% bootstrap CI [62.8%, 70.7%]), strict JSON format validity from 33.8% to 93.8%, and pass@0.7 from 23.3% to 55.3%. Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Two tasks (sql_over_pixels, gaze_intent) show mild regression relative to base Gemma 4 E4B despite higher strict JSON format compliance, and are candidates for task-weighted SFT or verifiable-reward RL."
-extra: {model: "google/gemma-4-E4B-it"}
+agents:
+- name: Antigravity
+  model: Gemini
+notes: Full 146-example (N=146) held-out benchmark of Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task
+  upsampling via build_r2_curriculum.py) on google/gemma-4-E4B-it lifts macro verifiable reward from 0.4023 to 0.6686 (+26.63
+  pp, 1.66x; 95% bootstrap CI [62.8%, 70.7%]), strict JSON format validity from 33.8% to 93.8%, and pass@0.7 from 23.3% to
+  55.3%. Prior Stage-2 SMPO on open-vocab polygon segmentation lifted SAM 3 val50 mIoU from 0.0563 to 0.3023 (5.37x).
+limitations: Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for
+  8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Two tasks (sql_over_pixels, gaze_intent)
+  show mild regression relative to base Gemma 4 E4B despite higher strict JSON format compliance, and are candidates for task-weighted
+  SFT or verifiable-reward RL.
+extra:
+  model: google/gemma-4-E4B-it
