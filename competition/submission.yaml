@@ -10,10 +10,8 @@ description: 'Post-trains thinkingmachines/Inkling-2-Mini with Halo VLM LoRA SFT
   across all 146 held-out examples (13 tasks), with gains on all 13 tasks.'
 base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini
-    --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset
-    rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json
-    bench146_inkling2.json
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/inkling2/inkling2-mini-super-vision-13.yaml --dataset
+    rohanarun/Super-Vision-13-dataset --report_to none
   config: examples/sft/inkling2/inkling2-mini-super-vision-13.yaml
   gpus: 1
   hardware: H200
