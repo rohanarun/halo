@@ -14,7 +14,7 @@ run:
   command: python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-tokenization-cpu16
   config: scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml
   gpus: 0
-  hardware: CPU-16
+  hardware: ''
   minutes: 1
 result:
   metric: text-tokens per second over the whole pinned text sample, on 16 pinned CPUs
