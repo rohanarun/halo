@@ -12,7 +12,7 @@
 
 Off-the-shelf `mistralai/Ministral-3-8B-Instruct-2512-BF16` (Pixtral vision tower + Ministral-3 text backbone) rarely follows strict `[0, 1000]` spatial JSON schemas across dense vision and visual-reasoning tasks: across all 146 held-out Super-Vision examples spanning 13 tasks, its strict JSON format validity is only `4.6%` and its macro verifiable reward is `0.2713` (95% CI `[24.1%, 30.3%]`).
 
-We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py`) targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness (`modal_bench146.py`, `generate_benchmark_charts.py`). Post-training `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts full-146 13-task macro reward from **0.2713 → 0.6208 (+34.95 pp, 2.29×; 95% bootstrap CI `[58.3%, 66.3%]`)**, strict JSON format validity from **4.6% → 91.0%**, and pass@0.7 from **6.3% → 43.2%**, improving **all 13 tasks** (reaching `1.0000` on `doc_ocr_diagram`, `0.9550` on `gui_grounding`, `0.8583` on `causal_hazard`, and `0.7466` on `counterfactual_physics`).
+We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`scripts/vision/super_vision_13/` and `examples/sft/ministral3/ministral3-8b-super-vision-13.yaml`): a unified 13-task token-native `[0, 1000]` JSON vision dataset (`rohanarun/Super-Vision-13-dataset`), 3-round Halo VLM LoRA SFT recipe with targeted hard-task upsampling (`build_r2_curriculum.py` + Round-3 polish) targeting the Ministral-3 language model while keeping the Pixtral tower frozen, and deterministic 13-task verifiable evaluation harness (`modal_bench146.py`, `generate_benchmark_charts.py`). Post-training `mistralai/Ministral-3-8B-Instruct-2512-BF16` into [`rohanarun/Super-Vision-Ministral3-8B`](https://huggingface.co/rohanarun/Super-Vision-Ministral3-8B) lifts full-146 13-task macro reward from **0.2713 → 0.6365 (+36.52 pp, 2.35×; 95% bootstrap CI `[59.8%, 67.5%]`)**, strict JSON format validity from **4.6% → 93.5%**, and pass@0.7 from **6.3% → 44.9%**, improving **all 13 tasks** (reaching `1.0000` on `doc_ocr_diagram`, `0.9206` on `gui_grounding`, `0.8782` on `causal_hazard`, and `0.8030` on `counterfactual_physics`).
 
 ## Method
 
@@ -29,23 +29,23 @@ Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on **al
 
 | Task | `n` | Base Reward (`Ministral-3-8B`) | Tuned Reward (`rohanarun/Super-Vision-Ministral3-8B`) | Delta | Base Format Valid | Tuned Format Valid |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `open_vocab_seg` | 12 | 0.3739 | **0.4057** | +0.0318 | 0.0% | 66.7% |
-| `referring_seg` | 12 | 0.3496 | **0.4696** | +0.1200 | 0.0% | 83.3% |
-| `pointing_count` | 12 | 0.3841 | **0.6191** | +0.2350 | 0.0% | 100.0% |
-| `pose_keypoints` | 12 | 0.1935 | **0.4039** | +0.2104 | 0.0% | 83.3% |
-| `gui_grounding` | 12 | 0.2534 | **0.9550** | +0.7016 | 0.0% | 100.0% |
-| `depth_3d` | 12 | 0.1258 | **0.4918** | +0.3660 | 0.0% | 100.0% |
+| `open_vocab_seg` | 12 | 0.3739 | **0.4906** | +0.1167 | 0.0% | 91.7% |
+| `referring_seg` | 12 | 0.3496 | **0.5330** | +0.1834 | 0.0% | 91.7% |
+| `pointing_count` | 12 | 0.3841 | **0.6254** | +0.2413 | 0.0% | 100.0% |
+| `pose_keypoints` | 12 | 0.1935 | **0.4618** | +0.2683 | 0.0% | 91.7% |
+| `gui_grounding` | 12 | 0.2534 | **0.9206** | +0.6673 | 0.0% | 100.0% |
+| `depth_3d` | 12 | 0.1258 | **0.4845** | +0.3588 | 0.0% | 100.0% |
 | `doc_ocr_diagram` | 12 | 0.3062 | **1.0000** | +0.6938 | 0.0% | 100.0% |
-| `video_tracking` | 12 | 0.2838 | **0.3381** | +0.0543 | 0.0% | 50.0% |
-| `counterfactual_physics` | 10 | 0.3124 | **0.7466** | +0.4343 | 0.0% | 100.0% |
-| `meaningful_absence` | 10 | 0.2611 | **0.6482** | +0.3871 | 0.0% | 100.0% |
-| `sql_over_pixels` | 10 | 0.4699 | **0.6466** | +0.1767 | 10.0% | 100.0% |
-| `gaze_intent` | 10 | 0.0681 | **0.4874** | +0.4193 | 0.0% | 100.0% |
-| `causal_hazard` | 10 | 0.1449 | **0.8583** | +0.7134 | 50.0% | 100.0% |
-| **MACRO (13 tasks)** | **146** | **0.2713** `[24.1%, 30.3%]` | **0.6208** `[58.3%, 66.3%]` | **+34.95 pp (2.29×)** | **4.6%** | **91.0%** |
+| `video_tracking` | 12 | 0.2838 | **0.3354** | +0.0517 | 0.0% | 50.0% |
+| `counterfactual_physics` | 10 | 0.3124 | **0.8030** | +0.4906 | 0.0% | 100.0% |
+| `meaningful_absence` | 10 | 0.2611 | **0.6999** | +0.4388 | 0.0% | 100.0% |
+| `sql_over_pixels` | 10 | 0.4699 | **0.5836** | +0.1137 | 10.0% | 90.0% |
+| `gaze_intent` | 10 | 0.0681 | **0.4582** | +0.3900 | 0.0% | 100.0% |
+| `causal_hazard` | 10 | 0.1449 | **0.8782** | +0.7333 | 50.0% | 100.0% |
+| **MACRO (13 tasks)** | **146** | **0.2713** `[24.1%, 30.3%]` | **0.6365** `[59.8%, 67.5%]` | **+36.52 pp (2.35×)** | **4.6%** | **93.5%** |
 
-- **Pass@0.7 (macro):** `6.3% → 43.2%` (+36.92 pp)
-- **Micro reward (`N=146`):** `0.2726 → 0.6169` (+34.43 pp)
+- **Pass@0.7 (macro):** `6.3% → 44.9%` (+38.59 pp)
+- **Micro reward (`N=146`):** `0.2726 → 0.6332` (+36.05 pp)
 
 ## How to reproduce
 
@@ -100,7 +100,7 @@ python3 scripts/vision/super_vision_13/generate_benchmark_charts.py
 ## Limits
 
 - Evaluated with deterministic greedy decoding (`temperature=0.0`, 1 seed) across all 146 held-out examples (`12` each for 8 core tasks, `10` each for 5 reasoning tasks) from `rohanarun/Super-Vision-13-dataset`.
-- `open_vocab_seg` (`66.7%` format validity) and 3-frame `video_tracking` (`50.0%` format validity) show the smallest reward gains despite large format-compliance improvements and would benefit from task-weighted SFT or verifiable-reward RL.
+- 3-frame `video_tracking` (`50.0%` format validity) shows the smallest reward gain despite strong format-compliance improvements on all other tasks and would benefit from verifiable-reward RL.
 - Public writeup URL, X post, and `final_review: true` will be added before the final competition cutoff.
 
 ## Acknowledgment

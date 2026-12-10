@@ -25,7 +25,7 @@ partner_tracks: ["modal"]
 
 title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Ministral-3-8B"
 
-description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with two-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus targeted hard-task upsampling (build_r2_curriculum.py), lifting deterministic 13-task macro reward from 0.2713 to 0.6208 (+34.95 pp, 2.29x; 95% bootstrap CI [58.3%, 66.3%]) and strict JSON format validity from 4.6% to 91.0% across all 146 held-out examples (13 tasks), with gains on all 13 tasks."
+description: "Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with three-round Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus targeted hard-task upsampling and Round-3 polish, lifting deterministic 13-task macro reward from 0.2713 to 0.6365 (+36.52 pp, 2.35x; 95% bootstrap CI [59.8%, 67.5%]) and strict JSON format validity from 4.6% to 93.5% across all 146 held-out examples (13 tasks), with gains on all 13 tasks."
 
 base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 
@@ -46,27 +46,27 @@ result:
   metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)"
   unit: "reward"
   baseline: 0.2713
-  value: 0.6208
+  value: 0.6365
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (Halo VLM LoRA SFT r=32, alpha=64 on language_model projections on targeted hard-task upsampled curriculum, merged) on all 146 held-out examples (12 each for 8 core tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024; 1000-resample stratified bootstrap 95% CI [58.3%, 66.3%]"
+  conditions: "1x H200 (141 GB), mistralai/Ministral-3-8B-Instruct-2512-BF16 vs rohanarun/Super-Vision-Ministral3-8B (3-round Halo VLM LoRA SFT r=32, alpha=64 on language_model projections on targeted hard-task upsampled curriculum + Round-3 polish, merged standalone bf16) on all 146 held-out examples (12 each for 8 core tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024; 1000-resample stratified bootstrap 95% CI [59.8%, 67.5%]"
   points:
-    - {label: "macro_reward (13 tasks, N=146)", baseline: 0.2713, value: 0.6208}
-    - {label: "macro_format_valid_rate (13 tasks, N=146)", baseline: 0.0462, value: 0.9103}
-    - {label: "macro_pass_rate_70 (13 tasks, N=146)", baseline: 0.0628, value: 0.4321}
-    - {label: "open_vocab_seg (n=12)", baseline: 0.3739, value: 0.4057}
-    - {label: "referring_seg (n=12)", baseline: 0.3496, value: 0.4696}
-    - {label: "pointing_count (n=12)", baseline: 0.3841, value: 0.6191}
-    - {label: "pose_keypoints (n=12)", baseline: 0.1935, value: 0.4039}
-    - {label: "gui_grounding (n=12)", baseline: 0.2534, value: 0.9550}
-    - {label: "depth_3d (n=12)", baseline: 0.1258, value: 0.4918}
+    - {label: "macro_reward (13 tasks, N=146)", baseline: 0.2713, value: 0.6365}
+    - {label: "macro_format_valid_rate (13 tasks, N=146)", baseline: 0.0462, value: 0.9346}
+    - {label: "macro_pass_rate_70 (13 tasks, N=146)", baseline: 0.0628, value: 0.4487}
+    - {label: "open_vocab_seg (n=12)", baseline: 0.3739, value: 0.4906}
+    - {label: "referring_seg (n=12)", baseline: 0.3496, value: 0.5330}
+    - {label: "pointing_count (n=12)", baseline: 0.3841, value: 0.6254}
+    - {label: "pose_keypoints (n=12)", baseline: 0.1935, value: 0.4618}
+    - {label: "gui_grounding (n=12)", baseline: 0.2534, value: 0.9206}
+    - {label: "depth_3d (n=12)", baseline: 0.1258, value: 0.4845}
     - {label: "doc_ocr_diagram (n=12)", baseline: 0.3062, value: 1.0000}
-    - {label: "video_tracking (n=12)", baseline: 0.2838, value: 0.3381}
-    - {label: "counterfactual_physics (n=10)", baseline: 0.3124, value: 0.7466}
-    - {label: "meaningful_absence (n=10)", baseline: 0.2611, value: 0.6482}
-    - {label: "sql_over_pixels (n=10)", baseline: 0.4699, value: 0.6466}
-    - {label: "gaze_intent (n=10)", baseline: 0.0681, value: 0.4874}
-    - {label: "causal_hazard (n=10)", baseline: 0.1449, value: 0.8583}
+    - {label: "video_tracking (n=12)", baseline: 0.2838, value: 0.3354}
+    - {label: "counterfactual_physics (n=10)", baseline: 0.3124, value: 0.8030}
+    - {label: "meaningful_absence (n=10)", baseline: 0.2611, value: 0.6999}
+    - {label: "sql_over_pixels (n=10)", baseline: 0.4699, value: 0.5836}
+    - {label: "gaze_intent (n=10)", baseline: 0.0681, value: 0.4582}
+    - {label: "causal_hazard (n=10)", baseline: 0.1449, value: 0.8782}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -113,6 +113,6 @@ builds_on:
 writeup: ""
 artifacts: []
 agents: []
-notes: "Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2713 to 0.6208 (+34.95 pp, 2.29x; 95% bootstrap CI [58.3%, 66.3%]), strict JSON format validity from 4.6% to 91.0%, and pass@0.7 from 6.3% to 43.2%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. open_vocab_seg (66.7% format validity) and video_tracking (50.0% format validity) show the smallest reward margins and would benefit from verifiable-reward RL."
+notes: "Full 146-example (N=146) held-out benchmark of 3-round unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling + Round-3 polish) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2713 to 0.6365 (+36.52 pp, 2.35x; 95% bootstrap CI [59.8%, 67.5%]), strict JSON format validity from 4.6% to 93.5%, and pass@0.7 from 6.3% to 44.9%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
+limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. 3-frame video_tracking (50.0% format validity) shows the smallest reward margin and would benefit from verifiable-reward RL."
 extra: {model: "mistralai/Ministral-3-8B-Instruct-2512-BF16"}
