@@ -1,8 +1,8 @@
 # Qwen3.5-9B (natively multimodal) - unified 13-task Super-Vision SFT (LoRA r32/a64), 1xH200.
-# Dataset is overridden by modal_sv13_runner.py (/mnt/halo/data/super_vision_13/{train,val}.jsonl).
+# Dataset defaults to the public Hugging Face Hub Super-Vision-13 dataset.
 model_name_or_path: Qwen/Qwen3.5-9B
 dataset:
-- data/super_vision_13/train.jsonl
+- rohanarun/Super-Vision-13-dataset
 conversation_field: messages
 images_field: images
 test_size: 0.02

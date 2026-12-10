@@ -13,9 +13,9 @@ and prints a 13-task Base vs Tuned table plus macro average, saving full JSON.
 Example (1xH200):
     python scripts/vision/super_vision_13/eval_super_vision_13.py \\
         --baseline-model google/gemma-4-E4B-it \\
-        --model-name-or-path google/gemma-4-E4B-it --adapter-path checkpoints/sv13-gemma/checkpoint-XXX \\
-        --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 8 \\
-        --output-json data/smoke_inspect/eval_super_vision_13.json
+        --model-name-or-path rohanarun/Super-Vision \\
+        --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 \\
+        --output-json bench146_gemma4.json
 Offline check:  python scripts/vision/super_vision_13/eval_super_vision_13.py --self-test
 """
 
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import io
 import json
 import sys
 import tempfile
@@ -72,17 +73,102 @@ def score_one(task: str, prediction: str, ground_truth_json: Any) -> dict[str, f
     return out
 
 
-def load_examples(path: str | Path, max_per_task: int | None, tasks: list[str] | None) -> list[dict[str, Any]]:
+def _iter_dataset_rows(path: str | Path, split: str = "validation"):
+    """Yield rows from a local JSONL file or a Hugging Face Hub dataset."""
+    p = Path(path)
+    if p.exists():
+        yield from unified_multitask.load_jsonl(p)
+        return
+
+    from datasets import load_dataset
+
+    candidates: list[str] = []
+    for cand in (split, "validation", "val", "test", "train"):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+
+    last_exc: Exception | None = None
+    for cand in candidates:
+        try:
+            ds = load_dataset(str(path), split=cand)
+            for row in ds:
+                yield dict(row)
+            return
+        except Exception as exc:
+            last_exc = exc
+    raise RuntimeError(
+        f"Failed to load dataset {path!r} (not a local file, and HF splits {candidates} all failed): {last_exc}"
+    ) from last_exc
+
+
+def _extract_images(row: dict[str, Any]) -> list[Any]:
+    """Extract ordered images (PIL.Image objects, HF image dicts, or path strings)."""
+    images = row.get("images")
+    if isinstance(images, list) and images:
+        return list(images)
+    if isinstance(images, Image.Image):
+        return [images]
+    if isinstance(images, str) and images.strip():
+        return [images.strip()]
+    single = row.get("image")
+    if isinstance(single, Image.Image):
+        return [single]
+    return emv._extract_image_paths(row)
+
+
+def _to_pil_images(images: list[Any], images_root: Path | None = None) -> list[Image.Image]:
+    """Convert a list of PIL Images, HF image dicts, or path strings into RGB PIL Images."""
+    pil_images: list[Image.Image] = []
+    for item in images:
+        if isinstance(item, Image.Image):
+            pil_images.append(item.convert("RGB"))
+        elif isinstance(item, dict):
+            if item.get("bytes"):
+                with Image.open(io.BytesIO(item["bytes"])) as im:
+                    pil_images.append(im.convert("RGB"))
+            elif item.get("path"):
+                pil_images.extend(emv._load_pil_images([item["path"]], images_root=images_root))
+            else:
+                raise ValueError(f"Unsupported image dict keys: {sorted(item.keys())}")
+        else:
+            pil_images.extend(emv._load_pil_images([str(item)], images_root=images_root))
+    return pil_images
+
+
+def _serialize_images(images: list[Any]) -> list[str]:
+    """Convert image entries (paths or PIL Images) to JSON-serializable strings."""
+    out: list[str] = []
+    for item in images:
+        if isinstance(item, Image.Image):
+            out.append(f"<PIL.Image {item.size[0]}x{item.size[1]}>")
+        elif isinstance(item, dict):
+            out.append(str(item.get("path") or "<image-bytes>"))
+        else:
+            out.append(str(item))
+    return out
+
+
+def load_examples(
+    path: str | Path,
+    max_per_task: int | None,
+    tasks: list[str] | None,
+    split: str = "validation",
+) -> list[dict[str, Any]]:
     wanted = set(tasks) if tasks else None
     counts: dict[str, int] = defaultdict(int)
     out: list[dict[str, Any]] = []
-    for idx, row in enumerate(unified_multitask.load_jsonl(path)):
+    for idx, row in enumerate(_iter_dataset_rows(path, split=split)):
+        if isinstance(row.get("messages"), str):
+            try:
+                row = {**row, "messages": json.loads(row["messages"])}
+            except (TypeError, json.JSONDecodeError):
+                pass
         task = str(row.get("task") or unified_multitask.route_task(row))
         if task not in ALL_TASKS:
             task = unified_multitask.resolve_task_name(task)
         if wanted and task not in wanted:
             continue
-        if max_per_task is not None and counts[task] >= max_per_task:
+        if max_per_task is not None and max_per_task > 0 and counts[task] >= max_per_task:
             continue
         counts[task] += 1
         system_prompt, user_prompt = emv._extract_prompt_fields(row, task) if task in UNIFIED_TASKS else _prompts(row)
@@ -91,7 +177,7 @@ def load_examples(path: str | Path, max_per_task: int | None, tasks: list[str] |
             {
                 "id": str(row.get("id") or f"{task}_{idx:05d}"),
                 "task": task,
-                "images": emv._extract_image_paths(row),
+                "images": _extract_images(row),
                 "system_prompt": system_prompt,
                 "prompt": user_prompt,
                 "ground_truth": gt_obj,
@@ -103,11 +189,22 @@ def load_examples(path: str | Path, max_per_task: int | None, tasks: list[str] |
 
 def _prompts(row: dict[str, Any]) -> tuple[str, str]:
     sys_parts, usr_parts = [], []
-    for m in row["messages"]:
-        text = emv._strip_image_placeholders(m["content"] if isinstance(m["content"], str) else str(m["content"]))
-        if m["role"] == "system":
+    for m in row.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        content = m.get("content", "")
+        if isinstance(content, list):
+            raw = "\n".join(
+                str(part.get("text", ""))
+                for part in content
+                if isinstance(part, dict) and part.get("type") in (None, "text") and part.get("text")
+            )
+        else:
+            raw = content if isinstance(content, str) else str(content)
+        text = emv._strip_image_placeholders(raw)
+        if m.get("role") == "system":
             sys_parts.append(text)
-        elif m["role"] == "user":
+        elif m.get("role") == "user":
             usr_parts.append(text)
     return "\n".join(sys_parts).strip(), "\n".join(usr_parts).strip()
 
@@ -124,7 +221,7 @@ def aggregate(examples: list[dict[str, Any]], predictions: list[str]) -> dict[st
             {
                 "id": ex["id"],
                 "task": ex["task"],
-                "images": ex["images"],
+                "images": _serialize_images(ex["images"]),
                 "prompt": ex["prompt"],
                 "ground_truth_json": ex["ground_truth_json"],
                 "prediction": str(pred)[:8000],
@@ -208,10 +305,43 @@ def resolve_attn(model_id: str, override: str | None) -> str | None:
     return None
 
 
+def _resolve_model_and_adapter(model_id: str, adapter: str | None) -> tuple[str, str | None]:
+    """Auto-detect when `model_id` is a PEFT adapter repo/dir (adapter_config.json without config.json)."""
+    if adapter:
+        return model_id, adapter
+
+    p = Path(model_id)
+    if p.is_dir():
+        adapter_cfg = p / "adapter_config.json"
+        if adapter_cfg.is_file() and not (p / "config.json").is_file():
+            data = json.loads(adapter_cfg.read_text(encoding="utf-8"))
+            base = data.get("base_model_name_or_path")
+            if base:
+                return str(base), model_id
+        return model_id, None
+
+    try:
+        from transformers import AutoConfig
+
+        AutoConfig.from_pretrained(model_id, trust_remote_code=True)
+        return model_id, None
+    except Exception:
+        try:
+            from peft import PeftConfig
+
+            peft_cfg = PeftConfig.from_pretrained(model_id)
+            if peft_cfg.base_model_name_or_path:
+                return str(peft_cfg.base_model_name_or_path), model_id
+        except Exception:
+            pass
+    return model_id, None
+
+
 def load_model(model_id: str, adapter: str | None, attn: str | None, dtype_name: str):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
+    model_id, adapter = _resolve_model_and_adapter(model_id, adapter)
     dtype = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}[dtype_name]
     try:
         processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
@@ -230,7 +360,12 @@ def load_model(model_id: str, adapter: str | None, attn: str | None, dtype_name:
     if adapter:
         from peft import PeftModel
 
-        model = PeftModel.from_pretrained(model, adapter).merge_and_unload()
+        peft_model = PeftModel.from_pretrained(model, adapter)
+        try:
+            model = peft_model.merge_and_unload()
+        except Exception as exc:
+            print(f"[warn] merge_and_unload failed ({type(exc).__name__}: {exc}); evaluating with active PEFT adapter", file=sys.stderr)
+            model = peft_model
     model.eval()
     return model, processor
 
@@ -248,7 +383,7 @@ def run_model(
     preds: list[str] = []
     tag = model_id + (f"+{Path(adapter).name}" if adapter else "")
     for i, ex in enumerate(examples):
-        imgs = emv._load_pil_images(ex["images"], images_root=args.images_root)
+        imgs = _to_pil_images(ex["images"], images_root=args.images_root)
         try:
             pred = emv.generate_prediction(model, processor, imgs, ex["system_prompt"], ex["prompt"], args.max_new_tokens, args.temperature)
         except Exception as exc:  # OOM / processor error on one row must not lose the whole run
@@ -269,11 +404,12 @@ def run_model(
 
 
 def run_eval(args: argparse.Namespace) -> dict[str, Any]:
-    examples = load_examples(args.eval_dataset, args.max_per_task, args.tasks)
+    examples = load_examples(args.eval_dataset, args.max_per_task, args.tasks, split=args.split)
     present = sorted({e["task"] for e in examples}, key=ALL_TASKS.index)
     print(f"Loaded {len(examples)} examples over {len(present)}/13 tasks")
     report: dict[str, Any] = {
         "eval_dataset": str(args.eval_dataset),
+        "split": args.split,
         "max_per_task": args.max_per_task,
         "max_new_tokens": args.max_new_tokens,
         "temperature": args.temperature,
@@ -387,6 +523,27 @@ def run_self_test() -> None:
         out_json.write_text(json.dumps(rep))
         assert json.loads(out_json.read_text())["target"]["summary"]["num_tasks"] == 13
 
+        # max_per_task=0 means unlimited
+        all_examples = load_examples(td_p / "val.jsonl", max_per_task=0, tasks=None)
+        assert len(all_examples) >= len(examples)
+
+        # PIL Image objects in ex["images"] work in both _to_pil_images and JSON serialization
+        pil_ex = {**examples[0], "images": _to_pil_images(examples[0]["images"])}
+        assert len(_to_pil_images(pil_ex["images"])) == len(examples[0]["images"])
+        pil_agg = aggregate([pil_ex], [pil_ex["ground_truth_json"]])
+        json.dumps(pil_agg)
+
+        # local PEFT adapter auto-detection
+        fake_adapter = td_p / "fake_adapter"
+        fake_adapter.mkdir()
+        (fake_adapter / "adapter_config.json").write_text(
+            json.dumps({"base_model_name_or_path": "thinkingmachines/Inkling-2-Mini"}), encoding="utf-8"
+        )
+        assert _resolve_model_and_adapter(str(fake_adapter), None) == (
+            "thinkingmachines/Inkling-2-Mini",
+            str(fake_adapter),
+        )
+
         assert resolve_attn("google/gemma-4-E4B-it", None) == "eager"
         assert resolve_attn("google/gemma-4-26B-A4B-it", None) == "sdpa"
         assert resolve_attn("Qwen/Qwen3.5-9B", None) is None
@@ -399,7 +556,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--baseline-model", default=None, help="base HF model id (omit to evaluate only the target)")
     ap.add_argument("--model-name-or-path", default=None, help="target HF model id/path (base of adapter, or merged)")
     ap.add_argument("--adapter-path", default=None, help="optional PEFT LoRA adapter merged into the target")
-    ap.add_argument("--eval-dataset", type=Path, default=Path("/mnt/halo/data/super_vision_13/val.jsonl"))
+    ap.add_argument("--eval-dataset", type=str, default="rohanarun/Super-Vision-13-dataset")
+    ap.add_argument("--split", default="validation", help="HF dataset split (used when --eval-dataset is a Hub repo)")
     ap.add_argument("--images-root", type=Path, default=None, help="fallback dir to resolve images by basename")
     ap.add_argument("--max-per-task", type=int, default=8)
     ap.add_argument("--tasks", nargs="*", default=None, help="subset of the 13 task names")

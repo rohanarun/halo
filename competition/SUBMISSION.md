@@ -55,7 +55,8 @@ Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=1024`) on **al
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 \
   --model-name-or-path rohanarun/Super-Vision-Ministral3-8B \
-  --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
+  --eval-dataset rohanarun/Super-Vision-13-dataset \
+  --split validation \
   --max-per-task 0 \
   --max-new-tokens 1024 \
   --temperature 0.0 \
@@ -67,7 +68,7 @@ python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
 ```bash
 torchrun --nproc_per_node=1 scripts/training/sft.py \
   examples/sft/ministral3/ministral3-8b-super-vision-13.yaml \
-  --dataset /mnt/halo/data/super_vision_13/train.jsonl \
+  --dataset rohanarun/Super-Vision-13-dataset \
   --report_to none
 ```
 

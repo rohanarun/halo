@@ -5,7 +5,7 @@ pad_token: "<|endoftext|>"
 moe_balancing: none
 
 dataset:
-- /mnt/halo/data/super_vision_13/train.jsonl
+- rohanarun/Super-Vision-13-dataset
 conversation_field: messages
 images_field: images
 test_size: 0.02

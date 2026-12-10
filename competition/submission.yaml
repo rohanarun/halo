@@ -33,7 +33,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
   config: "examples/sft/ministral3/ministral3-8b-super-vision-13.yaml"
   gpus: 1
   hardware: "H200"
@@ -84,11 +84,11 @@ optimization:
 finetune:
   checkpoint: "rohanarun/Super-Vision-Ministral3-8B"
   recipe: "examples/sft/ministral3/ministral3-8b-super-vision-13.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/ministral3/ministral3-8b-super-vision-13.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --report_to none"
+  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/ministral3/ministral3-8b-super-vision-13.yaml --dataset rohanarun/Super-Vision-13-dataset --report_to none"
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16 --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -111,9 +111,7 @@ builds_on:
   - "unsloth/sam3.1"
   - "OpenImages V7"
 writeup: ""
-artifacts:
-  - "data/benchmarks/full_146/bench146_ministral3.json"
-  - "data/benchmarks/charts/benchmark_summary.json"
+artifacts: []
 agents: []
 notes: "Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on mistralai/Ministral-3-8B-Instruct-2512-BF16 lifts macro verifiable reward from 0.2713 to 0.6208 (+34.95 pp, 2.29x; 95% bootstrap CI [58.3%, 66.3%]), strict JSON format validity from 4.6% to 91.0%, and pass@0.7 from 6.3% to 43.2%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. open_vocab_seg (66.7% format validity) and video_tracking (50.0% format validity) show the smallest reward margins and would benefit from verifiable-reward RL."
