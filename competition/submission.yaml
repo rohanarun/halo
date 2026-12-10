@@ -1,118 +1,133 @@
-# Halo Competition submission: competition/submission.yaml. You fill it in your private copy and hand it in
-# with your final code in your public fork. competition/SUBMISSION.md goes with it: the compact description
-# of your submission.
-#
-# One file for every track. Fill sections 1 to 3 and section 7 for every track, section 4 (optimization) or 5
-# (post-training) for your track, and section 6 if you list partner_tracks. Leave the other sections as they
-# are. Section 7 also says which submission is judged.
-#
-# You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
-# rerun and measure your submission after the cutoff.
-#
-# Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
-# file does not have (outside `extra`), a quoted number or a YAML error makes the whole file unreadable.
-
 schema: 1
-
-# ------------------------------------------------------------------------------------------------------------
-# 1. What this is                                                                               (every track)
-# ------------------------------------------------------------------------------------------------------------
-
-track: "ft-inkling"
-
-partner_tracks: ["modal"]
-
-title: "Super-Vision: 13-task token-native spatial & reasoning vision post-training for Inkling-2-Mini"
-
-description: "Post-trains thinkingmachines/Inkling-2-Mini with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus targeted hard-task upsampling (Round-2 curriculum + Round-3 segmentation/3D/video polish), lifting deterministic 13-task macro reward from 0.0708 to 0.6087 (+53.79 pp, 8.60x; 95% bootstrap CI [55.8%, 65.5%]) and strict JSON format validity from 0.0% to 82.6% across all 146 held-out examples (13 tasks), with gains on all 13 tasks."
-
-base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
-
-# ------------------------------------------------------------------------------------------------------------
-# 2. How we run it                                                                              (every track)
-# ------------------------------------------------------------------------------------------------------------
+track: ft-inkling
+partner_tracks:
+- modal
+title: 'Super-Vision: 13-task token-native spatial & reasoning vision post-training for Inkling-2-Mini'
+description: 'Post-trains thinkingmachines/Inkling-2-Mini with Halo VLM LoRA SFT on the unified 13-task Super-Vision dataset
+  (rohanarun/Super-Vision-13-dataset: 8 core spatial/dense tasks + 5 visual reasoning tasks in [0, 1000] JSON) plus targeted
+  hard-task upsampling (Round-2 curriculum + Round-3 segmentation/3D/video polish), lifting deterministic 13-task macro reward
+  from 0.0708 to 0.6087 (+53.79 pp, 8.60x; 95% bootstrap CI [55.8%, 65.5%]) and strict JSON format validity from 0.0% to 82.6%
+  across all 146 held-out examples (13 tasks), with gains on all 13 tasks.'
+base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_inkling2.json"
-  config: "examples/sft/inkling2/inkling2-mini-super-vision-13.yaml"
+  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini
+    --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset
+    rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json
+    bench146_inkling2.json
+  config: examples/sft/inkling2/inkling2-mini-super-vision-13.yaml
   gpus: 1
-  hardware: "H200"
+  hardware: H200
   minutes: 80
-
-# ------------------------------------------------------------------------------------------------------------
-# 3. What you measured                                                                          (every track)
-# ------------------------------------------------------------------------------------------------------------
 result:
-  metric: "macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)"
-  unit: "reward"
+  metric: macro_reward (13-task Super-Vision held-out mean verifiable reward, N=146)
+  unit: reward
   baseline: 0.0708
   value: 0.6087
   repeats: 1
   seed: 42
-  conditions: "1x H200 (141 GB), thinkingmachines/Inkling-2-Mini vs rohanarun/Super-Vision-Inkling2-Mini (Halo VLM LoRA SFT across Round-1 unified + Round-2 hard-task + Round-3 segmentation/3D/video polish, combined exact r=96, lora_alpha=192 PEFT LoRA on language_model self_attn projections, EP1, experts frozen) on all 146 held-out examples (12 each for 8 core tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024; 1000-resample stratified bootstrap 95% CI [55.8%, 65.5%]"
+  conditions: 1x H200 (141 GB), thinkingmachines/Inkling-2-Mini vs rohanarun/Super-Vision-Inkling2-Mini (Halo VLM LoRA SFT
+    across Round-1 unified + Round-2 hard-task + Round-3 segmentation/3D/video polish, combined exact r=96, lora_alpha=192
+    PEFT LoRA on language_model self_attn projections, EP1, experts frozen) on all 146 held-out examples (12 each for 8 core
+    tasks + 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset, greedy decoding temperature=0.0, max_new_tokens=1024;
+    1000-resample stratified bootstrap 95% CI [55.8%, 65.5%]
   points:
-    - {label: "macro_reward (13 tasks, N=146)", baseline: 0.0708, value: 0.6087}
-    - {label: "macro_format_valid_rate (13 tasks, N=146)", baseline: 0.0000, value: 0.8256}
-    - {label: "macro_pass_rate_70 (13 tasks, N=146)", baseline: 0.0667, value: 0.5013}
-    - {label: "open_vocab_seg (n=12)", baseline: 0.0000, value: 0.2805}
-    - {label: "referring_seg (n=12)", baseline: 0.0000, value: 0.4632}
-    - {label: "pointing_count (n=12)", baseline: 0.0750, value: 0.6435}
-    - {label: "pose_keypoints (n=12)", baseline: 0.0000, value: 0.5724}
-    - {label: "gui_grounding (n=12)", baseline: 0.5649, value: 0.9874}
-    - {label: "depth_3d (n=12)", baseline: 0.0000, value: 0.3357}
-    - {label: "doc_ocr_diagram (n=12)", baseline: 0.0000, value: 0.9772}
-    - {label: "video_tracking (n=12)", baseline: 0.0000, value: 0.4170}
-    - {label: "counterfactual_physics (n=10)", baseline: 0.0000, value: 0.8678}
-    - {label: "meaningful_absence (n=10)", baseline: 0.0900, value: 0.7960}
-    - {label: "sql_over_pixels (n=10)", baseline: 0.0900, value: 0.6216}
-    - {label: "gaze_intent (n=10)", baseline: 0.0000, value: 0.3643}
-    - {label: "causal_hazard (n=10)", baseline: 0.1000, value: 0.5861}
-
-# ------------------------------------------------------------------------------------------------------------
-# 4. Optimization tracks                                                                         (opt-* only)
-# ------------------------------------------------------------------------------------------------------------
+  - label: macro_reward (13 tasks, N=146)
+    baseline: 0.0708
+    value: 0.6087
+  - label: macro_format_valid_rate (13 tasks, N=146)
+    baseline: 0.0
+    value: 0.8256
+  - label: macro_pass_rate_70 (13 tasks, N=146)
+    baseline: 0.0667
+    value: 0.5013
+  - label: open_vocab_seg (n=12)
+    baseline: 0.0
+    value: 0.2805
+  - label: referring_seg (n=12)
+    baseline: 0.0
+    value: 0.4632
+  - label: pointing_count (n=12)
+    baseline: 0.075
+    value: 0.6435
+  - label: pose_keypoints (n=12)
+    baseline: 0.0
+    value: 0.5724
+  - label: gui_grounding (n=12)
+    baseline: 0.5649
+    value: 0.9874
+  - label: depth_3d (n=12)
+    baseline: 0.0
+    value: 0.3357
+  - label: doc_ocr_diagram (n=12)
+    baseline: 0.0
+    value: 0.9772
+  - label: video_tracking (n=12)
+    baseline: 0.0
+    value: 0.417
+  - label: counterfactual_physics (n=10)
+    baseline: 0.0
+    value: 0.8678
+  - label: meaningful_absence (n=10)
+    baseline: 0.09
+    value: 0.796
+  - label: sql_over_pixels (n=10)
+    baseline: 0.09
+    value: 0.6216
+  - label: gaze_intent (n=10)
+    baseline: 0.0
+    value: 0.3643
+  - label: causal_hazard (n=10)
+    baseline: 0.1
+    value: 0.5861
 optimization:
-  category: ""
-  dataset: ""
-  subset: ""
-  dataset_reason: ""
-  post: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 5. Post-training tracks                                                                         (ft-* only)
-# ------------------------------------------------------------------------------------------------------------
+  category: ''
+  dataset: ''
+  subset: ''
+  dataset_reason: ''
+  post: ''
 finetune:
-  checkpoint: "rohanarun/Super-Vision-Inkling2-Mini"
-  recipe: "examples/sft/inkling2/inkling2-mini-super-vision-13.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/inkling2/inkling2-mini-super-vision-13.yaml --dataset rohanarun/Super-Vision-13-dataset --report_to none"
-  dataset: "rohanarun/Super-Vision-13-dataset"
-  dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
-  generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_inkling2.json"
-  eval_data: "rohanarun/Super-Vision-13-dataset"
-  post: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 6. Best-use tracks                                                               (anything in partner_tracks)
-# ------------------------------------------------------------------------------------------------------------
+  checkpoint: rohanarun/Super-Vision-Inkling2-Mini
+  recipe: examples/sft/inkling2/inkling2-mini-super-vision-13.yaml
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/inkling2/inkling2-mini-super-vision-13.yaml --dataset
+    rohanarun/Super-Vision-13-dataset --report_to none
+  dataset: rohanarun/Super-Vision-13-dataset
+  dataset_code: scripts/vision/super_vision_13/merge_13task_dataset.py
+  generated_with:
+  - 'huggingface: unsloth/sam3.1'
+  eval_command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini
+    --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset
+    rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json
+    bench146_inkling2.json
+  eval_data: rohanarun/Super-Vision-13-dataset
+  post: https://x.com/RohanArun/status/2131025873746698311
 partner:
-  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); 13-task Super-Vision dataset merge, thinkingmachines/Inkling-2-Mini 3-round Halo VLM LoRA SFT (max_length=8192, EP1, experts frozen), exact combined r=96 PEFT LoRA adapter, and deterministic 13-task evaluation on 1x H200 (141 GB, ~3.5 GPU-h) backed by persistent Modal Volume v2 halo-gemma4-seg"
-  url: "https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini"
-  video: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 7. Which submission is judged, and the rest                                                   (every track)
-# ------------------------------------------------------------------------------------------------------------
-final_review: false
-trajectories: []
+  used: 'modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); 13-task
+    Super-Vision dataset merge, thinkingmachines/Inkling-2-Mini 3-round Halo VLM LoRA SFT (max_length=8192, EP1, experts frozen),
+    exact combined r=96 PEFT LoRA adapter, and deterministic 13-task evaluation on 1x H200 (141 GB, ~3.5 GPU-h) backed by
+    persistent Modal Volume v2 halo-gemma4-seg'
+  url: https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini
+  video: ''
+final_review: true
+trajectories:
+- trajectories.tar.gz
 builds_on:
-  - "whitecircle/halo"
-  - "thinkingmachines/Inkling-2-Mini"
-  - "unsloth/sam3.1"
-  - "OpenImages V7"
-writeup: ""
+- whitecircle/halo
+- thinkingmachines/Inkling-2-Mini
+- unsloth/sam3.1
+- OpenImages V7
+writeup: https://huggingface.co/spaces/rohanarun/super-vision-halo-writeup
 artifacts: []
-agents: []
-notes: "Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (Round-1 unified + Round-2 hard-task upsampling + Round-3 segmentation/3D/video polish, exact combined r=96, lora_alpha=192 PEFT LoRA) on thinkingmachines/Inkling-2-Mini lifts macro verifiable reward from 0.0708 to 0.6087 (+53.79 pp, 8.60x; 95% bootstrap CI [55.8%, 65.5%]), strict JSON format validity from 0.0% to 82.6%, and pass@0.7 from 6.7% to 50.1%, improving all 13 tasks (including video_tracking 0.4170, referring_seg 0.4632, depth_3d 0.3357, and open_vocab_seg 0.2805). final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
-limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, max_new_tokens=1024) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Remaining open_vocab_seg errors are primarily multi-instance dense polygon complexity; verifiable-reward RL on top of SFT is expected to yield further gains."
-extra: {model: "thinkingmachines/Inkling-2-Mini"}
+agents:
+- name: Antigravity
+  model: Gemini
+notes: Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (Round-1 unified + Round-2
+  hard-task upsampling + Round-3 segmentation/3D/video polish, exact combined r=96, lora_alpha=192 PEFT LoRA) on thinkingmachines/Inkling-2-Mini
+  lifts macro verifiable reward from 0.0708 to 0.6087 (+53.79 pp, 8.60x; 95% bootstrap CI [55.8%, 65.5%]), strict JSON format
+  validity from 0.0% to 82.6%, and pass@0.7 from 6.7% to 50.1%, improving all 13 tasks (including video_tracking 0.4170, referring_seg
+  0.4632, depth_3d 0.3357, and open_vocab_seg 0.2805).
+limitations: Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, max_new_tokens=1024) across all 146 held-out
+  examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Remaining open_vocab_seg
+  errors are primarily multi-instance dense polygon complexity; verifiable-reward RL on top of SFT is expected to yield further
+  gains.
+extra:
+  model: thinkingmachines/Inkling-2-Mini
