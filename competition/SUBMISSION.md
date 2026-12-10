@@ -21,7 +21,7 @@ We built **Super-Vision** in **[Halo](https://github.com/whitecircle/halo)** (`s
    - **5 Visual Reasoning Tasks (`scripts/vision/reasoning/`):** `counterfactual_physics`, `meaningful_absence`, `sql_over_pixels`, `gaze_intent`, and `causal_hazard`.
    - Every example uses a uniform Arrow-compatible schema (`id, task, split, images, messages, ground_truth_json, meta_json`) with strict `[0, 1000]` integer coordinate JSON targets and deterministic programmatic verifiers.
 2. **Halo VLM LoRA SFT (`scripts/training/sft.py`, `examples/sft/inkling2/inkling2-mini-super-vision-13.yaml`):**
-   - Fine-tuned `thinkingmachines/Inkling-2-Mini` on 1× H200 (141 GB, EP1, `moe_balancing=none`, experts frozen) with text-tower self-attention LoRA (`r=32`, `lora_alpha=64` on `.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear`), `packing=false`, `max_length=8192`, `num_train_epochs=2.0`, `learning_rate=1e-4`, cosine schedule, `20` warmup steps, effective batch size `8`, `assistant_message_template="<|message_model|>"`, then merged into [`rohanarun/Super-Vision-Inkling2-Mini`](https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini).
+   - Fine-tuned `thinkingmachines/Inkling-2-Mini` on 1× H200 (141 GB, EP1, `moe_balancing=none`, experts frozen) with text-tower self-attention LoRA (`r=32`, `lora_alpha=64` on `.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|relative_position_bias|o_proj)\.linear`), `packing=false`, `max_length=8192`, `num_train_epochs=2.0`, `learning_rate=1e-4`, cosine schedule, `20` warmup steps, effective batch size `8`, `assistant_message_template="<|message_model|>"`, published as a combined r=64 PEFT LoRA adapter at [`rohanarun/Super-Vision-Inkling2-Mini`](https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini).
 
 ## Results
 
@@ -54,8 +54,10 @@ Deterministic greedy decoding (`temperature=0.0`, `max_new_tokens=512`) on **all
 ```bash
 python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
   --baseline-model thinkingmachines/Inkling-2-Mini \
-  --model-name-or-path rohanarun/Super-Vision-Inkling2-Mini \
-  --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl \
+  --model-name-or-path thinkingmachines/Inkling-2-Mini \
+  --adapter-path rohanarun/Super-Vision-Inkling2-Mini \
+  --eval-dataset rohanarun/Super-Vision-13-dataset \
+  --split validation \
   --max-per-task 0 \
   --max-new-tokens 512 \
   --temperature 0.0 \
@@ -67,7 +69,7 @@ python3 scripts/vision/super_vision_13/eval_super_vision_13.py \
 ```bash
 torchrun --nproc_per_node=1 scripts/training/sft.py \
   examples/sft/inkling2/inkling2-mini-super-vision-13.yaml \
-  --dataset /mnt/halo/data/super_vision_13/train.jsonl \
+  --dataset rohanarun/Super-Vision-13-dataset \
   --report_to none
 ```
 
@@ -86,7 +88,7 @@ python3 scripts/vision/super_vision_13/generate_benchmark_charts.py
 | --- | --- | --- | --- |
 | **Modal** | OpenImages V7 manifest, parallel image download, & 13-task dataset merge | 8 vCPU, 16 GB RAM (~0.3 h) | Fast parallel dataset preparation onto persistent Modal Volume v2 (`halo-gemma4-seg`) |
 | **Modal** | SAM 3 (`unsloth/sam3.1`) mask-to-polygon distillation | 1× NVIDIA H100 80 GB (~1.5 GPU-h) | High-throughput batched SAM 3 inference and round-trip IoU filtering |
-| **Modal** | `thinkingmachines/Inkling-2-Mini` Halo VLM LoRA SFT (2 epochs, EP1), LoRA merge, & deterministic 13-task evaluation | 1× NVIDIA H200 141 GB (~2.5 GPU-h) | Prebuilt `public.ecr.aws/whitecircle/halo:hopper-1.3.0` container with 141 GB VRAM for 8192-token multi-frame MoE VLM training |
+| **Modal** | `thinkingmachines/Inkling-2-Mini` Halo VLM LoRA SFT (2 epochs, EP1), combined r=64 PEFT LoRA adapter, & deterministic 13-task evaluation | 1× NVIDIA H200 141 GB (~2.5 GPU-h) | Prebuilt `public.ecr.aws/whitecircle/halo:hopper-1.3.0` container with 141 GB VRAM for 8192-token multi-frame MoE VLM training |
 | **Hugging Face Hub** | Hosting `rohanarun/Super-Vision-Inkling2-Mini` and `rohanarun/Super-Vision-13-dataset` | Storage & Hub API | Reproducible dataset and checkpoint distribution for Halo training and competition reruns |
 
 ## Third-party materials

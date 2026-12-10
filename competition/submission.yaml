@@ -33,7 +33,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 512 --temperature 0.0 --output-json bench146_inkling2.json"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 512 --temperature 0.0 --output-json bench146_inkling2.json"
   config: "examples/sft/inkling2/inkling2-mini-super-vision-13.yaml"
   gpus: 1
   hardware: "H200"
@@ -84,11 +84,11 @@ optimization:
 finetune:
   checkpoint: "rohanarun/Super-Vision-Inkling2-Mini"
   recipe: "examples/sft/inkling2/inkling2-mini-super-vision-13.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/inkling2/inkling2-mini-super-vision-13.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --report_to none"
+  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/inkling2/inkling2-mini-super-vision-13.yaml --dataset rohanarun/Super-Vision-13-dataset --report_to none"
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 512 --temperature 0.0 --output-json bench146_inkling2.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model thinkingmachines/Inkling-2-Mini --model-name-or-path thinkingmachines/Inkling-2-Mini --adapter-path rohanarun/Super-Vision-Inkling2-Mini --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 512 --temperature 0.0 --output-json bench146_inkling2.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -96,7 +96,7 @@ finetune:
 # 6. Best-use tracks                                                               (anything in partner_tracks)
 # ------------------------------------------------------------------------------------------------------------
 partner:
-  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); 13-task Super-Vision dataset merge, thinkingmachines/Inkling-2-Mini Halo VLM LoRA SFT (2 epochs, max_length=8192, EP1, experts frozen), LoRA merge, and deterministic 13-task evaluation on 1x H200 (141 GB, ~2.5 GPU-h) backed by persistent Modal Volume v2 halo-gemma4-seg"
+  used: "modal: OpenImages V7 manifest & SAM 3 (unsloth/sam3.1) polygon distillation on CPU + 1x H100 (80 GB, ~1.7 h); 13-task Super-Vision dataset merge, thinkingmachines/Inkling-2-Mini Halo VLM LoRA SFT (2 epochs, max_length=8192, EP1, experts frozen), combined r=64 PEFT LoRA adapter, and deterministic 13-task evaluation on 1x H200 (141 GB, ~2.5 GPU-h) backed by persistent Modal Volume v2 halo-gemma4-seg"
   url: "https://huggingface.co/rohanarun/Super-Vision-Inkling2-Mini"
   video: ""
 
@@ -111,9 +111,7 @@ builds_on:
   - "unsloth/sam3.1"
   - "OpenImages V7"
 writeup: ""
-artifacts:
-  - "data/benchmarks/full_146/bench146_inkling2.json"
-  - "data/benchmarks/charts/benchmark_summary.json"
+artifacts: []
 agents: []
 notes: "Full 146-example (N=146) held-out benchmark of unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on thinkingmachines/Inkling-2-Mini lifts macro verifiable reward from 0.0708 to 0.5635 (+49.27 pp, 7.96x; 95% bootstrap CI [51.7%, 61.3%]), strict JSON format validity from 0.0% to 74.9%, and pass@0.7 from 6.7% to 48.7%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, max_new_tokens=512) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. The 512-token generation budget can truncate long polygon or 3D box arrays (depth_3d, video_tracking, open_vocab_seg); longer generation budgets and verifiable-reward RL are expected to yield further gains."
