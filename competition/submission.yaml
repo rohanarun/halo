@@ -44,7 +44,7 @@ optimization:
   dataset: HuggingFaceH4/ultrachat_200k
   subset: train_sft
   dataset_reason: Pinned canonical dataset for Halo reference row inkling2-mini-sft-lora-1gpu (scripts/benchmarks/reference/rows.yaml).
-  post: ''
+  post: https://x.com/RohanArun/status/2131025873746698311
 finetune:
   checkpoint: ''
   recipe: ''
@@ -60,10 +60,11 @@ partner:
     reference-row benchmarks comparing base commit e4048dd7 against patched builds.'
   url: ''
   video: ''
-final_review: false
-trajectories: []
+final_review: true
+trajectories:
+- trajectories.tar.gz
 builds_on: []
-writeup: ''
+writeup: https://huggingface.co/spaces/rohanarun/super-vision-halo-writeup
 artifacts: []
 agents:
 - name: Antigravity
