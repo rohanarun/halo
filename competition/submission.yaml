@@ -10,9 +10,8 @@ description: 'Post-trains Qwen/Qwen3.5-9B with two-round Halo VLM LoRA SFT on th
   gains on all 13 tasks.'
 base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model Qwen/Qwen3.5-9B --model-name-or-path
-    rohanarun/Super-Vision-Qwen3.5-9B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0
-    --max-new-tokens 1024 --temperature 0.0 --output-json bench146_qwen35.json
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml --dataset
+    rohanarun/Super-Vision-13-dataset --report_to none
   config: examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml
   gpus: 1
   hardware: H200
