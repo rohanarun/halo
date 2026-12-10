@@ -33,7 +33,7 @@ base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
 # 2. How we run it                                                                              (every track)
 # ------------------------------------------------------------------------------------------------------------
 run:
-  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model Qwen/Qwen3.5-9B --model-name-or-path rohanarun/Super-Vision-Qwen3.5-9B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_qwen35.json"
+  command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model Qwen/Qwen3.5-9B --model-name-or-path rohanarun/Super-Vision-Qwen3.5-9B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_qwen35.json"
   config: "examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml"
   gpus: 1
   hardware: "H200"
@@ -84,11 +84,11 @@ optimization:
 finetune:
   checkpoint: "rohanarun/Super-Vision-Qwen3.5-9B"
   recipe: "examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml"
-  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml --dataset /mnt/halo/data/super_vision_13/train.jsonl --report_to none"
+  command: "torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/qwen3_5/qwen3.5-9b-vl-super-vision-13.yaml --dataset rohanarun/Super-Vision-13-dataset --report_to none"
   dataset: "rohanarun/Super-Vision-13-dataset"
   dataset_code: "scripts/vision/super_vision_13/merge_13task_dataset.py"
   generated_with: ["huggingface: unsloth/sam3.1"]
-  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model Qwen/Qwen3.5-9B --model-name-or-path rohanarun/Super-Vision-Qwen3.5-9B --eval-dataset /mnt/halo/data/super_vision_13/val.jsonl --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_qwen35.json"
+  eval_command: "python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model Qwen/Qwen3.5-9B --model-name-or-path rohanarun/Super-Vision-Qwen3.5-9B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_qwen35.json"
   eval_data: "rohanarun/Super-Vision-13-dataset"
   post: ""
 
@@ -111,9 +111,7 @@ builds_on:
   - "unsloth/sam3.1"
   - "OpenImages V7"
 writeup: ""
-artifacts:
-  - "data/benchmarks/full_146/bench146_qwen35.json"
-  - "data/benchmarks/charts/benchmark_summary.json"
+artifacts: []
 agents: []
 notes: "Full 146-example (N=146) held-out benchmark of Round-2 unified 13-task Super-Vision Halo VLM SFT (with targeted hard-task upsampling via build_r2_curriculum.py) on Qwen/Qwen3.5-9B lifts macro verifiable reward (enable_thinking=False) from 0.1328 to 0.7142 (+58.14 pp, 5.38x; 95% bootstrap CI [66.8%, 75.9%]), strict JSON format validity from 3.8% to 88.7%, and pass@0.7 from 4.6% to 64.9%, improving all 13 tasks. final_review remains false until public writeup URL, X post, and public HuggingFace visibility are finalized."
 limitations: "Evaluated with 1 seed (deterministic greedy decoding, temp=0.0, enable_thinking=False) across all 146 held-out examples (12 each for 8 core tasks, 10 each for 5 reasoning tasks) from rohanarun/Super-Vision-13-dataset. Open-vocabulary polygon segmentation (open_vocab_seg, 50.0% format validity) and 3-frame video tracking (50.0% format validity) would benefit from verifiable-reward RL."

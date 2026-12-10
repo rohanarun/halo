@@ -16,7 +16,7 @@ model_name_or_path: google/gemma-4-E4B-it
 
 # --- Dataset (produced by scripts/vision/unified_multitask.py) ---
 dataset:
-- data/multitask_vision/gemma4_multitask_vision_sft.jsonl
+- rohanarun/Super-Vision-13-dataset
 conversation_field: messages
 images_field: images
 test_size: 0.02
