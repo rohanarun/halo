@@ -10,9 +10,8 @@ description: 'Post-trains mistralai/Ministral-3-8B-Instruct-2512-BF16 with three
   examples (13 tasks), with gains on all 13 tasks.'
 base_commit: e4048dd7cbbfbc71dacf58281fa0f9063675af9f
 run:
-  command: python3 scripts/vision/super_vision_13/eval_super_vision_13.py --baseline-model mistralai/Ministral-3-8B-Instruct-2512-BF16
-    --model-name-or-path rohanarun/Super-Vision-Ministral3-8B --eval-dataset rohanarun/Super-Vision-13-dataset --split validation
-    --max-per-task 0 --max-new-tokens 1024 --temperature 0.0 --output-json bench146_ministral3.json
+  command: torchrun --nproc_per_node=1 scripts/training/sft.py examples/sft/ministral3/ministral3-8b-super-vision-13.yaml
+    --dataset rohanarun/Super-Vision-13-dataset --report_to none
   config: examples/sft/ministral3/ministral3-8b-super-vision-13.yaml
   gpus: 1
   hardware: H200
